@@ -101,9 +101,10 @@
   .empty{margin:0;padding:20px 16px;color:var(--muted)}
   .empty-card{padding:24px 18px;text-align:center;color:var(--muted)}
   .badge{min-width:42px;height:30px;padding:0 8px;border-radius:8px;font-weight:900;font-size:15px;display:inline-flex;align-items:center;justify-content:center;flex:none}
-  .badge-ex{display:inline-flex;flex-direction:column;align-items:center;gap:1px;flex:none}
+  .badge-ex{display:inline-flex;flex-direction:column;align-items:center;gap:3px;flex:none}
   .badge-ex.sm{flex-direction:row;gap:4px}
-  .ex-num{font-size:10.5px;font-weight:800;color:var(--muted);white-space:nowrap;line-height:1}
+  .ex-num{font-size:13px;font-weight:800;color:var(--muted);white-space:nowrap;line-height:1}
+  .badge-ex.sm .ex-num{font-size:12px}
   .badge-sm{min-width:30px;height:22px;padding:0 6px;border-radius:6px;font-weight:900;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none}
   .controls{padding:2px 16px 12px;display:flex;flex-direction:column;gap:10px}
   .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -586,7 +587,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v110';
+const APP_VERSION = 'v111';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
