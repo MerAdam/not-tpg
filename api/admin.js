@@ -6,7 +6,13 @@ const { redis, getJSON, setJSON } = require('./_redis');
 const { send } = require('./_webpush');
 const { getAlerts, isAdminCode, setManual, clearManual } = require('./_tpgsource');
 const { parse } = require('./_infotrafic');
-const { watchOpendata, watchWalk, getPrefs, DEFAULT_PREFS, describe, notifyAdmins } = require('./_monitor');
+const { watchOpendata, watchWalk, getPrefs, DEFAULT_PREFS, describe, notifyAdmins, groupIncidents } = require('./_monitor');
+// Incidents en cours + journal, regroupés (serveur instable = un seul incident)
+const grouped = (openRaw, incRaw) => {
+  const all = [...openRaw.filter(Boolean).map((x) => JSON.parse(x)), ...(incRaw || []).map((x) => JSON.parse(x))].sort((a, b) => b.start - a.start);
+  const g = groupIncidents(all);
+  return { open: g.filter((x) => !x.end), incidents: g.filter((x) => x.end) };
+};
 const { pipeline } = require('./_redis');
 
 async function count(pattern) {
@@ -45,8 +51,8 @@ module.exports = async (req, res) => {
     if (action === 'clearImport') { await clearManual(); return res.status(200).json({ ok: true }); }
     if (action === 'incidents') { // tout le journal, pour l'export
       const [incRaw, o1, o2, o3] = await pipeline([['LRANGE', 'mon:inc', 0, 999], ['GET', 'mon:open:opendata'], ['GET', 'mon:open:tpg'], ['GET', 'mon:open:walk']]);
-      const open = [o1, o2, o3].filter(Boolean).map((x) => JSON.parse(x));
-      return res.status(200).json({ now: Date.now(), open, incidents: (incRaw || []).map((x) => JSON.parse(x)) });
+      const { open, incidents } = grouped([o1, o2, o3], incRaw);
+      return res.status(200).json({ now: Date.now(), open, incidents });
     }
     if (action === 'notify') {
       const sub = await getJSON('sub:' + String(body.sid || '').replace(/[^a-f0-9]/g, ''));
@@ -74,9 +80,9 @@ module.exports = async (req, res) => {
         ...SV.map((k) => ['LRANGE', `mon:hist:${k}`, 0, 700]), ...SV.map((k) => ['GET', `mon:open:${k}`]),
         ['LRANGE', 'mon:inc', 0, 299], ['LRANGE', 'mon:cli', 0, 1999]]);
       const hist = {}; [h1, h2, h3].forEach((l, i) => { hist[SV[i]] = (l || []).map((x) => x.split('|')).filter((x) => +x[0] > day).map((x) => [+x[0], +x[1], +x[2], x[3]]); });
-      const open = [o1, o2, o3].filter(Boolean).map((x) => JSON.parse(x));
       const month = Date.now() - 30 * 864e5;
-      const incidents = (incRaw || []).map((x) => JSON.parse(x)).filter((x) => x.end > month);
+      const g = grouped([o1, o2, o3], incRaw);
+      const open = g.open, incidents = g.incidents.filter((x) => x.end > month);
       let ext = null;
       try {
         const r = await fetch('https://raw.githubusercontent.com/MerAdam/not-tpg/monitor-data/ext.json?t=' + Math.floor(Date.now() / 60000), { signal: AbortSignal.timeout(4000) });

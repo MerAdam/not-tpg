@@ -581,7 +581,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v95';
+const APP_VERSION = 'v96';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -3227,8 +3227,8 @@ function drawAdmin() {
         <span style="transition:transform .2s;transform:rotate(${ADM.incOpen ? 90 : 0}deg);font-size:18px;opacity:.6">›</span></button>`; })()}
     <div class="card" style="padding:2px 14px;margin-top:6px;${ADM.incOpen ? '' : 'display:none'}">${[...(d.open || []).map((x) => ({ ...x, live: true })), ...(d.incidents || [])].slice(0, 25).map((x) => {
       const end = x.end || now, dur = Math.max(1, Math.round((end - x.start) / 60000));
-      return `<div style="padding:8px 0;border-bottom:1px solid var(--line2)"><b style="font-size:14px;color:${x.live ? 'var(--bad)' : 'var(--ink)'}">${esc(({ opendata: 'Horaires', tpg: 'Info trafic tpg.ch', walk: 'Itinéraires à pied' })[x.svc] || x.svc)}${x.live ? ' · EN COURS' : ''}</b><br>
-        <span class="small">${new Date(x.start).toLocaleString('fr-CH', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })} → ${x.live ? 'maintenant' : new Date(end).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })} · ${dur < 60 ? dur + ' min' : Math.floor(dur / 60) + ' h ' + pad(dur % 60)}<br>${esc(x.detail || x.kind || '')}${x.fails ? ' · ' + x.fails + ' test' + (x.fails > 1 ? 's' : '') + ' en échec' : ''}</span></div>`;
+      return `<div style="padding:8px 0;border-bottom:1px solid var(--line2)"><b style="font-size:14px;color:${x.live ? 'var(--bad)' : 'var(--ink)'}">${esc(({ opendata: 'Horaires', tpg: 'Info trafic tpg.ch', walk: 'Itinéraires à pied' })[x.svc] || x.svc)}${x.live ? ' · EN COURS' : ''}${x.flaps > 1 ? ' · instable' : ''}</b><br>
+        <span class="small">${new Date(x.start).toLocaleString('fr-CH', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })} → ${x.live ? 'maintenant' : new Date(end).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })} · ${dur < 60 ? dur + ' min' : Math.floor(dur / 60) + ' h ' + pad(dur % 60)}<br>${x.flaps > 1 ? x.flaps + ' coupures (le serveur tombait et revenait) · ' : ''}${esc(x.detail || x.kind || '')}${x.fails ? ' · ' + x.fails + ' test' + (x.fails > 1 ? 's' : '') + ' en échec' : ''}</span></div>`;
     }).join('') || '<p class="small" style="margin:10px 0">Aucun incident enregistré.</p>'}</div>
     <button class="ghost w100" data-sheet="admIncExport" style="margin-top:8px" ${ADM.exporting ? 'disabled' : ''}>${ADM.exporting ? 'Préparation du PDF…' : 'Exporter tous les incidents (PDF)'}</button>
     ${ADM.pdf && !ADM.exporting ? '<button class="primary w100" data-sheet="admIncShare" style="margin-top:8px">Partager le PDF</button>' : ''}
@@ -3336,7 +3336,8 @@ async function incidentsPdf(d, rows, f) {
       ['Début', f.wd(x.start) + ' ' + f.dt(x.start) + ' à ' + f.hm(x.start)],
       ['Fin', x.live ? 'toujours en cours (au ' + f.dt(d.now) + ' à ' + f.hm(d.now) + ')' : f.wd(x.end) + ' ' + f.dt(x.end) + ' à ' + f.hm(x.end)],
       ['Durée', f.human(min) + (min >= 60 ? ' (' + min + ' min)' : '')],
-      ['Problème', f.KIND[x.kind] || x.kind || '?'],
+      ['Problème', (f.KIND[x.kind] || x.kind || '?') + (x.flaps > 1 ? ' · serveur instable' : '')],
+      x.flaps > 1 ? ['Coupures', x.flaps + " (le serveur tombait et revenait, regroupées en un seul incident)"] : null,
       ['Explication', x.detail || ''],
       x.status ? ['Code HTTP', String(x.status)] : null,
       x.protection ? ['Protection', x.protection] : null,

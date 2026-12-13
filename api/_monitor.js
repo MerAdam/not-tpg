@@ -106,9 +106,22 @@ async function watchOpendata(force) {
   const cur = (await getJSON('od:status')) || null;
   if (!force && cur && Date.now() - cur.checked < 5 * 60000) return cur;
   const p = await probeConfirmed('https://transport.opendata.ch/v1/locations?query=Bel-Air&type=station');
-  const next = { ...p, checked: Date.now(), since: cur && cur.ok === p.ok ? cur.since : Date.now() };
-  if (cur && cur.ok && !p.ok) await notifyAdmins('odDown', { title: 'Serveur des horaires en panne', body: 'transport.opendata.ch : ' + p.detail + '.', tag: 'od-status' });
-  if (cur && !cur.ok && p.ok) await notifyAdmins('odBack', { title: 'Serveur des horaires de retour', body: 'transport.opendata.ch répond de nouveau (en panne depuis le ' + fmt(cur.since) + ').', tag: 'od-status' });
+  const now = Date.now();
+  const next = { ...p, checked: now, since: cur && cur.ok === p.ok ? cur.since : now };
+  // Serveur instable (tombe, revient, retombe…) : une seule alerte de panne, et l'alerte « de retour »
+  // seulement après 15 min sans nouvelle coupure.
+  if (!p.ok) {
+    const sameEpisode = cur && (!cur.ok || cur.backPending);
+    next.downSince = (sameEpisode && cur.downSince) || p.at || now;
+    if (cur && cur.ok && !cur.backPending) await notifyAdmins('odDown', { title: 'Serveur des horaires en panne', body: 'transport.opendata.ch : ' + p.detail + '.', tag: 'od-status' });
+  } else if (cur && !cur.ok) {
+    Object.assign(next, { backPending: true, okSince: now, downSince: cur.downSince || cur.since, flaps: (cur.flaps || 0) + 1 });
+  } else if (cur && cur.backPending) {
+    if (now - cur.okSince >= 14 * 60000) {
+      const n = cur.flaps || 1;
+      await notifyAdmins('odBack', { title: 'Serveur des horaires de retour', body: 'transport.opendata.ch répond de nouveau (en panne depuis le ' + fmt(cur.downSince) + (n > 1 ? ', instable : ' + n + ' coupures' : '') + ').', tag: 'od-status' });
+    } else Object.assign(next, { backPending: true, okSince: cur.okSince, downSince: cur.downSince, flaps: cur.flaps });
+  }
   await setJSON('od:status', next);
   await record('opendata', p);
   return next;
@@ -123,4 +136,24 @@ async function watchWalk(force) {
   return next;
 }
 
-module.exports = { notifyAdmins, probe, probeConfirmed, record, describe, watchOpendata, watchWalk, getPrefs, DEFAULT_PREFS, SERVICES, fmt };
+// Regroupe les incidents d'un même service séparés de moins de 15 min : un serveur instable
+// (qui tombe, revient, retombe) compte pour un seul incident, marqué « instable ».
+// Entrée et sortie : du plus récent au plus ancien ; les incidents en cours ont live: true.
+function groupIncidents(list, gapMin = 15) {
+  const out = [];
+  const last = {}; // dernier groupe (le plus ancien vu jusqu'ici) par service
+  for (const x of list) {
+    const g = last[x.svc];
+    if (g && x.end && g.start - x.end < gapMin * 60000) {
+      g.start = x.start; g.flaps = (g.flaps || 1) + (x.flaps || 1);
+      g.fails = (g.fails || 1) + (x.fails || 1);
+      if (!g.snippet && x.snippet) g.snippet = x.snippet;
+      if (!g.status && x.status) g.status = x.status;
+      continue;
+    }
+    const n = { ...x }; out.push(n); last[x.svc] = n;
+  }
+  return out;
+}
+
+module.exports = { groupIncidents, notifyAdmins, probe, probeConfirmed, record, describe, watchOpendata, watchWalk, getPrefs, DEFAULT_PREFS, SERVICES, fmt };
