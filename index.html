@@ -459,7 +459,7 @@ const store = {
 };
 /* ---------- SAUVEGARDE (favoris, pendulaires, réglages) ----------
    Sur iPhone, supprimer l'app efface tout : on garde une copie sur le serveur, protégée par un nom + un code. */
-const BACKUP_KEYS = ['nt_favs', 'nt_filters', 'nt_dirs', 'nt_oldnums', 'nt_commutes', 'nt_theme', 'nt_depmode', 'nt_walkspeed', 'nt_mapstyle', 'nt_mapdim', 'nt_geo_off'];
+const BACKUP_KEYS = ['nt_favs', 'nt_filters', 'nt_dirs', 'nt_prefs', 'nt_oldnums', 'nt_commutes', 'nt_theme', 'nt_depmode', 'nt_walkspeed', 'nt_mapstyle', 'nt_mapdim', 'nt_geo_off'];
 const backupCfg = () => store.get('nt_backup', null);
 function backupData() { const d = {}; for (const k of BACKUP_KEYS) { const v = store.get(k, undefined); if (v !== undefined) d[k] = v; } return d; }
 async function backupApi(action, body) {
@@ -503,7 +503,7 @@ async function pullBackup() {
       if (k in data) localStorage.setItem(k, JSON.stringify(data[k])); else localStorage.removeItem(k);
     }
     localStorage.setItem('nt_backup', JSON.stringify({ ...b, at: j.at, err: null }));
-    favs = store.get('nt_favs', []); filters = store.get('nt_filters', {}); dirFilters = store.get('nt_dirs', {}); commutes = store.get('nt_commutes', []);
+    favs = store.get('nt_favs', []); filters = store.get('nt_filters', {}); dirFilters = store.get('nt_dirs', {}); prefs = store.get('nt_prefs', {}); commutes = store.get('nt_commutes', []);
     store.set('nt_renum_done', false); migrateRenum(); // une sauvegarde ancienne peut contenir les anciens numéros
     try { applyTheme(); } catch {}
     if (NT.sid) syncCommutes().catch(() => {});
@@ -637,7 +637,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v113';
+const APP_VERSION = 'v114';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -726,8 +726,21 @@ let filters = store.get('nt_filters', {});
 let dirFilters = store.get('nt_dirs', {}); // { arrêt: ['9|Genève, Belle-Terre', …] } : directions choisies par ligne
 const dirKey = (d) => String(d.number || d.category) + '|' + d.to;
 // Un départ passe le filtre si sa ligne est choisie (ou aucune) et, si des directions sont choisies pour cette ligne, s'il va dans l'une d'elles
+// Préférences : profils de filtres enregistrés par arrêt ; on en active une à la main, elle prime sur les filtres
+// et s'enlève dès qu'on quitte le tableau horaire (elle reste enregistrée).
+let prefs = store.get('nt_prefs', {}); // { arrêt: [{ id, name, lines, dirs }] }
+function activePref(stopId) { return S.pref && S.pref.stopId === stopId ? (prefs[stopId] || []).find((p) => p.id === S.pref.id) || null : null; }
+function curSel(stopId) { const p = activePref(stopId); return p ? { lines: p.lines || [], dirs: p.dirs || [], pref: p } : { lines: filters[stopId] || [], dirs: dirFilters[stopId] || [] }; }
+// Ce que la feuille des lignes modifie : la préférence en cours d'édition, sinon les filtres de l'arrêt
+function selTarget() { return S.prefEdit || { lines: filters[S.stop.id] || [], dirs: dirFilters[S.stop.id] || [] }; }
+function selSet(lines, dirs) {
+  dirs = dirs.filter((k) => lines.includes(k.split('|')[0])); // on oublie les directions des lignes retirées
+  if (S.prefEdit) { S.prefEdit.lines = lines; S.prefEdit.dirs = dirs; return; }
+  filters[S.stop.id] = lines; dirFilters[S.stop.id] = dirs; store.set('nt_filters', filters); store.set('nt_dirs', dirFilters);
+}
+function selChanged() { linesRedraw(); if (!S.prefEdit) { drawPills(); drawBoard(); } }
 function passFilter(stopId, d) {
-  const lines = filters[stopId] || [], dirs = dirFilters[stopId] || [], l = String(d.number || d.category);
+  const sel = curSel(stopId), lines = sel.lines, dirs = sel.dirs, l = String(d.number || d.category);
   if (lines.length && !lines.includes(l)) return false;
   const forLine = dirs.filter((k) => k.startsWith(l + '|'));
   return !forLine.length || forLine.includes(dirKey(d));
@@ -853,6 +866,7 @@ function go(screen, push = true) {
   const dir = navDir || (push && SUB.includes(screen) ? 'fwd' : 'fade'); navDir = null;
   clearTimeout(boardTimer);
   closeSheet();
+  if (screen !== 'board' && screen !== 'journey') S.pref = null; // la préférence active ne dure que le temps du tableau horaire
   if (push && SUB.includes(screen)) history.pushState({ s: screen }, '');
   S.screen = screen;
   const tab = screen === 'commutes' || screen === 'new' ? 'commutes' : screen === 'tutos' || screen === 'tuto' ? 'settings' : ['settings', 'infos', 'map'].includes(screen) ? screen : screen === 'trip' && S.tripParent === 'map' || screen === 'board' && S.boardParent === 'map' ? 'map' : 'home';
@@ -1859,21 +1873,22 @@ function renderBoard() {
 }
 function drawPills() {
   const el = $('#pills'); if (!el) return;
-  const active = filters[S.stop.id] || [];
+  const sel = curSel(S.stop.id), active = sel.lines;
   const timeTxt = boardLive() ? 'Maintenant'
     : (S.boardDate ? dateLabel(S.boardDate).replace(/^\w/, (c) => c.toUpperCase()) + (S.boardTime ? ' · ' + S.boardTime : '') : 'Dès ' + S.boardTime);
   el.innerHTML = `
-    <button class="pill ${active.length ? 'set' : ''}" data-act="openLines">${active.length ? esc(linesLabel(S.stop.id)) : 'Toutes les lignes'} ${CARET}</button>
+    ${sel.pref ? `<span style="display:inline-flex;gap:4px"><button class="pill set" data-act="openLines">★ ${esc(sel.pref.name)} ${CARET}</button><button class="pill set" data-act="prefOff" aria-label="Désactiver la préférence" style="padding:0 11px">×</button></span>`
+      : `<button class="pill ${active.length ? 'set' : ''}" data-act="openLines">${active.length ? esc(linesLabel(S.stop.id)) : 'Toutes les lignes'} ${CARET}</button>`}
     <button class="pill ${boardLive() ? '' : 'set'}" data-act="openTime">${esc(timeTxt)} ${CARET}</button>
     <button class="pill" data-act="openMode" aria-label="Affichage des départs : ${depMode() === 'min' ? 'en minutes' : 'à l’heure'}">${depMode() === 'min' ? 'MN' : 'HR'} ${CARET}</button>`;
 }
 function linesLabel(id) {
-  const lines = [...(filters[id] || [])].sort(byLineNum);
+  const lines = [...curSel(id).lines].sort(byLineNum);
   return (lines.length > 1 ? 'Lignes ' : 'Ligne ') + lines.join(' · ');
 }
 // Directions vues dans les départs pour une ligne (plus celles déjà choisies)
 function boardDirs(l) {
-  const set = new Set((dirFilters[S.stop.id] || []).filter((k) => k.startsWith(l + '|')));
+  const set = new Set(selTarget().dirs.filter((k) => k.startsWith(l + '|')));
   boardAll().forEach((d) => { if (String(d.number || d.category) === l) set.add(dirKey(d)); });
   return [...set].sort((a, b) => a.localeCompare(b, 'fr'));
 }
@@ -1890,16 +1905,43 @@ function openSheet(html, mount) {
   sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false');
   if (mount) mount($('#sheetBody'));
 }
-function closeSheet() { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); $('#sheetBody').innerHTML = ''; const p = sheet.querySelector('.panel'); p.style.maxHeight = ''; p.style.overflowY = ''; S.linesTall = false; }
+function closeSheet() { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); $('#sheetBody').innerHTML = ''; const p = sheet.querySelector('.panel'); p.style.maxHeight = ''; p.style.overflowY = ''; S.linesTall = false; S.prefEdit = null; }
 sheet.addEventListener('click', (e) => {
   const el = e.target.closest('[data-sheet]'); if (!el) return;
   const fn = SHEET[el.dataset.sheet]; if (fn) fn(el.dataset, el);
 });
 const byLineNum = (a, b) => String(a).localeCompare(String(b), 'fr', { numeric: true });
+function prefSummary(p) {
+  const lines = [...(p.lines || [])].sort(byLineNum), bl = boardLines();
+  return lines.map((l) => { const ln = bl.find((x) => x.l === l) || {}, ds = (p.dirs || []).filter((k) => k.startsWith(l + '|')).map((k) => short(k.slice(l.length + 1)));
+    return `<span style="display:inline-flex;align-items:center;gap:4px;margin:0 8px 2px 0">${badge(ln.cat || 'B', l, true, ln.op)}${ds.length ? `<span class="small" style="font-weight:700">→ ${esc(ds.join(', '))}</span>` : ''}</span>`; }).join('');
+}
+function prefsTabHtml() {
+  const list = prefs[S.stop.id] || [], act = activePref(S.stop.id);
+  return `${list.map((p) => {
+      const on = act && act.id === p.id;
+      const bin = (side) => `<button class="swipe-del" data-side="${side}" data-sheet="prefDel" data-id="${p.id}" aria-label="Supprimer la préférence ${esc(p.name)}" style="${side}:0">${ICON.trash}</button>`;
+      return `<div class="swipe-wrap">${bin('left')}${bin('right')}<div class="card dir-card" data-swipe-l="pref" style="padding:0;touch-action:pan-y;position:relative;z-index:1;${on ? 'border:2px solid var(--accent)' : ''}">
+        <div style="display:flex;align-items:center;gap:10px;padding:12px 12px 12px 14px">
+          <button data-sheet="prefToggle" data-id="${p.id}" aria-pressed="${on}" style="flex:1;display:flex;flex-direction:column;gap:6px;background:none;border:0;padding:0;text-align:left;font:inherit;color:inherit;min-width:0">
+            <span style="display:flex;align-items:center;gap:8px"><b style="font-size:16px">${esc(p.name)}</b>${on ? '<span class="small" style="color:var(--accent);font-weight:900">· Activée</span>' : ''}</span>
+            <span style="display:flex;flex-wrap:wrap">${prefSummary(p) || '<span class="small">Toutes les lignes</span>'}</span></button>
+          <button class="pill" data-sheet="prefEdit" data-id="${p.id}" style="height:32px;font-size:13px;padding:0 10px">Modifier</button>
+        </div></div></div>`;
+    }).join('') || '<div class="card empty-card" style="margin-bottom:8px">Aucune préférence pour cet arrêt.<br><span class="small">Crée-en une : elle s’active d’un toucher, et s’enlève quand tu quittes le tableau horaire.</span></div>'}
+    <button class="ghost w100" data-sheet="prefNew" style="margin-top:4px">+ Nouvelle préférence</button>
+    <p class="small" style="margin:12px 0 0">Touche une préférence pour l’activer ou la désactiver. Elle prime sur les filtres, jusqu’à ce que tu quittes le tableau horaire.</p>`;
+}
 function linesSheetHtml() {
-  const active = filters[S.stop.id] || [];
+  const ed = S.prefEdit, active = selTarget().lines;
   const lines = boardLines();
-  return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;height:36px"><h2 style="margin:0;flex:1">Lignes</h2>
+  const tabs = ed ? '' : `<div class="seg" role="group" aria-label="Filtres ou préférences" style="display:flex;margin-bottom:14px">
+      <button class="${S.linesTab === 'prefs' ? '' : 'on'}" data-sheet="linesTab" data-v="filters" style="flex:1">Filtres</button>
+      <button class="${S.linesTab === 'prefs' ? 'on' : ''}" data-sheet="linesTab" data-v="prefs" style="flex:1">Préférences${(prefs[S.stop.id] || []).length ? ' · ' + prefs[S.stop.id].length : ''}</button></div>`;
+  if (!ed && S.linesTab === 'prefs') return tabs + prefsTabHtml();
+  return `${tabs}${ed ? `<label style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px"><span class="label" style="font-size:12px;margin:0 2px">${ed.id ? 'Modifier la préférence' : 'Nouvelle préférence'}</span>
+      <input id="prefName" class="time-in" placeholder="Nom (ex. Boulot)" maxlength="30" value="${esc(ed.name || '')}" oninput="S.prefEdit && (S.prefEdit.name = this.value)" style="width:100%;font-weight:800"></label>` : ''}
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;height:36px"><h2 style="margin:0;flex:1">Lignes</h2>
       ${active.length ? `<button class="pill dir-btn${!S.dirBtnSeen || Date.now() - (S.dirBtnAt || 0) < 300 ? ' fade-in' : ''}" data-sheet="dirPanel" style="height:34px;font-size:14px">Directions <span style="display:inline-block;transition:transform .25s;transform:rotate(${S.linesTall ? 180 : 0}deg)">${CARET}</span></button>` : ''}</div>
     <div class="chips" style="margin-bottom:16px">
       <button class="chip ${active.length ? '' : 'on-dark'}" data-sheet="lineAll">Toutes</button>
@@ -1909,13 +1951,14 @@ function linesSheetHtml() {
           style="${on ? `background:${c.onBg || c.bg};color:${c.onFg || c.fg};border-color:${c.onBg || c.bg}` : `border-color:${c.bd || c.bg}`}">${esc(x.l)}${!c.other && exOf(x.l) ? ` ${oldBadge(exOf(x.l))}` : ''}</button>`;
       }).join('') || '<span class="small">Chargement des lignes…</span>'}
     </div>
-    <p class="small" style="margin:0 0 14px">Le choix est mémorisé pour cet arrêt.</p>
-    <button class="primary w100" id="linesOk" data-sheet="close">OK</button>
+    ${ed ? `<div style="display:flex;gap:10px"><button class="ghost" data-sheet="prefCancel" style="height:52px;flex:1">Annuler</button><button class="primary" id="linesOk" data-sheet="prefSave" style="flex:2">Enregistrer</button></div>`
+      : `<p class="small" style="margin:0 0 14px">${activePref(S.stop.id) ? 'Une préférence est activée : elle prime sur ces filtres.' : 'Le choix est mémorisé pour cet arrêt.'}</p>
+    <button class="primary w100" id="linesOk" data-sheet="close">OK</button>`}
     <div id="linesDirs" style="overflow-x:hidden;margin:0 -4px;padding:0 4px;display:${S.linesTall && active.length ? 'block' : 'none'}">
     ${active.length ? '<h3 class="label" style="margin:22px 2px 8px;font-size:13px">Directions</h3>' : ''}
     ${[...active].sort(byLineNum).map((l) => {
       const ds = boardDirs(l), open = (S.dirOpen || []).includes(l);
-      const chosen = (dirFilters[S.stop.id] || []), ln = lines.find((x) => x.l === l) || {}, cat = ln.cat || 'B', c = lineStyle(cat, l, ln.op);
+      const chosen = selTarget().dirs, ln = lines.find((x) => x.l === l) || {}, cat = ln.cat || 'B', c = lineStyle(cat, l, ln.op);
       const picked = ds.filter((k) => chosen.includes(k)).map((k) => short(k.slice(l.length + 1)));
       const bin = (side) => `<button class="swipe-del" data-side="${side}" data-sheet="dirClear" data-l="${esc(l)}" aria-label="Retirer le filtre de direction de la ligne ${esc(l)}" style="${side}:0">${ICON.trash}</button>`;
       return `${picked.length ? `<div class="swipe-wrap">${bin('left')}${bin('right')}` : ''}<div class="card dir-card" ${picked.length ? `data-swipe-l="${esc(l)}"` : ''} style="padding:0;margin-bottom:${picked.length ? 0 : 8}px;touch-action:pan-y;position:relative;z-index:1">
@@ -1934,7 +1977,7 @@ function linesSheetHtml() {
 const sheetPanel = () => sheet.querySelector('.panel');
 function linesRedraw() {
   const panel = sheetPanel(), st = panel.scrollTop;
-  if (!(filters[S.stop.id] || []).length && S.linesTall) { S.linesTall = false; panel.style.maxHeight = ''; panel.style.overflowY = ''; }
+  if ((!selTarget().lines.length || (!S.prefEdit && S.linesTab === 'prefs')) && S.linesTall) { S.linesTall = false; panel.style.maxHeight = ''; panel.style.overflowY = ''; }
   $('#sheetBody').innerHTML = linesSheetHtml();
   if ($('.dir-btn')) { if (!S.dirBtnSeen) S.dirBtnAt = Date.now(); S.dirBtnSeen = true; } else S.dirBtnSeen = false;
   if (S.linesTall) { panel.style.maxHeight = Math.min(panel.scrollHeight, Math.round(innerHeight * 0.88)) + 'px'; panel.scrollTop = st; }
@@ -1944,8 +1987,7 @@ function linesRedraw() {
 let dirSwipe = null;
 const SWIPE_W = 76;
 function dirClear(l) {
-  dirFilters[S.stop.id] = (dirFilters[S.stop.id] || []).filter((k) => !k.startsWith(l + '|'));
-  store.set('nt_dirs', dirFilters); linesRedraw(); drawPills(); drawBoard();
+  const t = selTarget(); selSet(t.lines, t.dirs.filter((k) => !k.startsWith(l + '|'))); selChanged();
 }
 function swipeSet(card, x, anim) {
   card.style.transition = anim ? 'transform .3s cubic-bezier(.22,1,.36,1)' : 'none';
@@ -1967,7 +2009,7 @@ let panelY0 = null;
     const t = e.touches[0], card = e.target.closest('[data-swipe-l]');
     if (!e.target.closest('.swipe-del')) swipeCloseAll(card);
     dirSwipe = card ? { card, x0: t.clientX - (+card.dataset.x || 0), y0: t.clientY, dx: +card.dataset.x || 0, on: false } : null;
-    panelY0 = $('#linesDirs') && (filters[S.stop.id] || []).length ? t.clientY : null;
+    panelY0 = $('#linesDirs') && selTarget().lines.length ? t.clientY : null;
   }, { passive: true });
   panel.addEventListener('touchmove', (e) => {
     const t = e.touches[0];
@@ -2136,11 +2178,42 @@ const SHEET = {
   mapStyle: (ds) => { store.set('nt_mapstyle', ds.id); setBaseLayer(); $('#sheetBody').innerHTML = mapStylesHtml(); },
   mapDim: (ds, el) => { store.set('nt_mapdim', el.checked); setBaseLayer(); },
   close: () => closeSheet(),
-  lineAll: () => { setLineFilter(S.stop.id, []); linesRedraw(); drawPills(); drawBoard(); },
+  lineAll: () => { selSet([], []); selChanged(); },
   lineToggle: (ds) => {
-    const a = filters[S.stop.id] || [];
-    setLineFilter(S.stop.id, a.includes(ds.l) ? a.filter((x) => x !== ds.l) : a.concat([ds.l]));
-    linesRedraw(); drawPills(); drawBoard();
+    const t = selTarget(), a = t.lines;
+    selSet(a.includes(ds.l) ? a.filter((x) => x !== ds.l) : a.concat([ds.l]), t.dirs); selChanged();
+  },
+  linesTab: (ds) => { S.linesTab = ds.v; linesRedraw(); },
+  prefNew: () => { S.prefEdit = { id: null, name: '', lines: [], dirs: [] }; S.linesTall = false; linesRedraw(); },
+  prefEdit: (ds, el) => {
+    const card = el.closest('.dir-card'); if (card && +card.dataset.x) return swipeSet(card, 0, true);
+    const p = (prefs[S.stop.id] || []).find((x) => x.id === +ds.id); if (!p) return;
+    S.prefEdit = { id: p.id, name: p.name, lines: [...(p.lines || [])], dirs: [...(p.dirs || [])] }; S.linesTall = false; linesRedraw();
+  },
+  prefCancel: () => { S.prefEdit = null; S.linesTall = false; const pn = sheetPanel(); pn.style.maxHeight = ''; pn.style.overflowY = ''; S.linesTab = 'prefs'; linesRedraw(); },
+  prefSave: () => {
+    const e = S.prefEdit; if (!e) return;
+    const list = prefs[S.stop.id] = prefs[S.stop.id] || [];
+    const name = (($('#prefName') && $('#prefName').value) || e.name || '').trim() || 'Préférence ' + (list.length + (e.id ? 0 : 1));
+    if (!e.lines.length) return toast('Choisis au moins une ligne.');
+    if (e.id) Object.assign(list.find((x) => x.id === e.id) || {}, { name, lines: e.lines, dirs: e.dirs });
+    else list.push({ id: Date.now(), name, lines: e.lines, dirs: e.dirs });
+    store.set('nt_prefs', prefs);
+    S.prefEdit = null; S.linesTall = false; const pn = sheetPanel(); pn.style.maxHeight = ''; pn.style.overflowY = ''; S.linesTab = 'prefs';
+    linesRedraw(); drawPills(); drawBoard(); toast('Préférence « ' + name + ' » enregistrée.');
+  },
+  prefToggle: (ds, el) => {
+    if (Date.now() - (S.swipeAt || 0) < 400) return;
+    const card = el.closest('.dir-card'); if (card && +card.dataset.x) return swipeSet(card, 0, true);
+    const id = +ds.id, on = S.pref && S.pref.stopId === S.stop.id && S.pref.id === id;
+    S.pref = on ? null : { stopId: S.stop.id, id };
+    closeSheet(); drawPills(); drawBoard();
+  },
+  prefDel: (ds) => {
+    const id = +ds.id, list = prefs[S.stop.id] || [], p = list.find((x) => x.id === id);
+    prefs[S.stop.id] = list.filter((x) => x.id !== id); store.set('nt_prefs', prefs);
+    if (S.pref && S.pref.id === id) S.pref = null;
+    linesRedraw(); drawPills(); drawBoard(); if (p) toast('Préférence « ' + p.name + ' » supprimée.');
   },
   dirPanel: () => linesExpand(!S.linesTall),
   dirClear: (ds) => { dirClear(ds.l); toast('Ligne ' + ds.l + ' : toutes les directions'); },
@@ -2150,14 +2223,13 @@ const SHEET = {
     S.dirOpen = opening ? o.concat([ds.l]) : o.filter((x) => x !== ds.l);
     dirAnimate(card, opening);
   },
-  dirAll: (ds) => { dirFilters[S.stop.id] = (dirFilters[S.stop.id] || []).filter((k) => !k.startsWith(ds.l + '|')); store.set('nt_dirs', dirFilters); linesRedraw(); drawPills(); drawBoard(); },
+  dirAll: (ds) => dirClear(ds.l),
   dirToggle: (ds) => {
-    const a = dirFilters[S.stop.id] || [], l = ds.k.split('|')[0];
+    const t = selTarget(), a = t.dirs, l = ds.k.split('|')[0];
     // Ligne à deux directions : on ne garde qu'un sens (choisir l'autre remplace le premier)
     const two = boardDirs(l).length === 2;
-    dirFilters[S.stop.id] = a.includes(ds.k) ? a.filter((x) => x !== ds.k)
-      : (two ? a.filter((x) => !x.startsWith(l + '|')) : a).concat([ds.k]);
-    store.set('nt_dirs', dirFilters); linesRedraw(); drawPills(); drawBoard();
+    selSet(t.lines, a.includes(ds.k) ? a.filter((x) => x !== ds.k) : (two ? a.filter((x) => !x.startsWith(l + '|')) : a).concat([ds.k]));
+    selChanged();
   },
   timeNow: () => { S.boardDate = ''; S.boardTime = ''; closeSheet(); drawPills(); reloadBoard(); },
   setMode: (ds) => { store.set('nt_depmode', ds.v); closeSheet(); drawPills(); drawBoard(); },
@@ -2238,7 +2310,7 @@ async function loadBoard() {
 function drawBoard() {
   const f = S.stop, active = filters[f.id] || [];
   if (!$('#deps')) return;
-  if (sheet.classList.contains('open') && $('#sheetBody').querySelector('[data-sheet="lineAll"]')) linesRedraw();
+  if (sheet.classList.contains('open') && $('#sheetBody').querySelector('[data-sheet="lineAll"],[data-sheet="linesTab"]')) linesRedraw();
   const now = Date.now(), live = boardLive();
   // Tri dans l'ordre réel de passage (retards et avances compris), puis par heure prévue
   const realOf = (d) => {
@@ -3111,7 +3183,7 @@ const TUTOS = [
     { t: 'Réorganiser tes favoris', p: 'Touche <b>Modifier</b> au-dessus de la liste : la flèche ↑ fait monter un arrêt, la corbeille le retire. Touche <b>Terminé</b> quand c’est fini.',
       i: () => mock(`<div style="display:flex;justify-content:space-between"><span class="label">Mes arrêts</span><span style="color:var(--accent);font-weight:800;font-size:13px">Terminé</span></div><div class="card list">${['Bel-Air', 'Plainpalais', 'Jean-Jacques'].map((n, k) => `<div class="m-field" style="justify-content:space-between"><span class="fav-name">${FAV_STAR}<span>${n}</span></span><span style="display:flex;gap:6px;color:var(--muted)">${k ? ICON.up : ''}<span style="color:var(--bad);display:inline-flex">${ICON.trash}</span></span></div>`).join('')}</div>`, tap(83, 55)) }
   ] },
-  { id: 'departs', v: 3, title: 'Lire les départs', slides: [
+  { id: 'departs', v: 4, title: 'Lire les départs', slides: [
     { t: 'La liste des départs', p: 'Chaque ligne montre le <b>numéro</b> aux couleurs tpg, la <b>destination</b>, l’heure prévue, le <b>quai</b>, et le temps avant le départ. La liste est triée dans l’<b>ordre réel de passage</b> et se met à jour toute seule.',
       i: () => mock(`<div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Prévu 14:54 · quai L', '2 min')}${mRow('9', 'Thônex, Belle-Terre', 'Prévu 15:02 · quai L', '10 min')}${mRow('9', 'Vernier, Lignon Tours', 'Prévu 15:02 · quai K', '13 min')}</div>`) },
     { t: 'MN ou HR', p: 'Le badge <b>MN / HR</b> change l’affichage. <b>MN</b> : minutes restantes, retard ou avance déjà compris. <b>HR</b> : l’heure prévue, avec en dessous l’écart et l’heure réelle (<span class="st-early">−4 · 14:26</span>, <span class="st-late">+3 · 14:33</span>).',
@@ -3131,6 +3203,11 @@ const TUTOS = [
           <div style="position:relative;overflow:hidden;border-radius:16px;margin-right:-1px"><div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px;transform:translateX(-60px)">${badge('B', '9', true)}<b style="flex:1;font-size:13px;white-space:nowrap">→ Belle-Terre</b><span style="opacity:.6">›</span></div>
             <span style="position:absolute;right:0;top:50%;margin-top:-17px;width:52px;height:34px;border-radius:12px;background:#EF4444;color:#fff;display:flex;align-items:center;justify-content:center">${ICON.trash}</span></div>
           <div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px">${badge('B', '10', true)}<span class="muted" style="flex:1;font-size:13px;font-weight:700">Toutes les directions</span><span style="opacity:.6">›</span></div>`, tap(88, 52)) },
+    { t: 'Préférences', p: 'Dans le panneau des lignes, l’onglet <b>Préférences</b> enregistre des <b>profils de filtres</b> pour l’arrêt (par exemple « Boulot » : le 9 vers Belle-Terre). Crée-la avec <b>+ Nouvelle préférence</b>, puis <b>touche-la pour l’activer</b> : elle prime sur tes filtres et <b>s’enlève dès que tu quittes</b> le tableau horaire. Retouche-la ou appuie sur <b>×</b> pour la désactiver ; balaie-la pour la supprimer.',
+      i: () => { const st = lineStyle('B', '9'); return mock(`<div style="display:flex;gap:6px">${mPill('★ Boulot', true)}<span class="pill set" style="height:30px;font-size:12px;padding:0 9px">×</span></div>
+        <div class="seg" style="display:flex"><button style="flex:1;height:30px;font-size:12px">Filtres</button><button class="on" style="flex:1;height:30px;font-size:12px">Préférences · 2</button></div>
+        <div class="card" style="padding:9px 11px;border:2px solid var(--accent)"><b style="font-size:14px">Boulot</b> <span class="small" style="color:var(--accent);font-weight:900">· Activée</span><div style="display:flex;gap:4px;align-items:center;margin-top:4px"><span class="badge-sm" style="background:${st.bg};color:${st.fg}">9</span><span class="small" style="font-weight:700">→ Belle-Terre</span></div></div>
+        <div class="card" style="padding:9px 11px"><b style="font-size:14px">Maison</b></div>`, tap(30, 62)); } },
     { t: 'Nouveaux numéros de ligne', p: 'Depuis le changement d’horaire, les lignes <b>A, E, E+, G, G+ et L</b> ont un numéro (36, 30, 130, 35, 135, 76). Jusqu’à fin mars 2027, l’<b>ancien numéro</b> s’affiche en petit sous le nouveau, dans sa <b>couleur d’origine</b>. Tu peux le masquer dans <b>Réglages → Anciens numéros de ligne</b>. Tes filtres et trajets pendulaires ont été mis à jour automatiquement.',
       i: () => { const row = (n, o, to, sub, big) => { const st = lineStyle('B', n); return `<div class="m-row"><span class="badge-ex"><span class="badge" style="background:${st.bg};color:${st.fg}">${n}</span>${oldBadge(o)}</span><div class="m-to"><span>${to}</span><small>${sub}</small></div><div class="m-big">${big}</div></div>`; };
         return mock(`<div class="card list">${row('30', 'E', 'Hermance, village', 'Quai B', '14:30')}${row('35', 'G', 'Veigy, douane', 'Quai C', '14:33')}</div>`); } },
@@ -3969,7 +4046,8 @@ const ACT = {
     const r = el.getBoundingClientRect();
     themeTransition(() => { applyTheme(); renderSettings(); }, r.left + r.width / 2, r.top + r.height / 2);
   },
-  openLines: () => { S.linesTall = false; S.dirBtnSeen = !!(filters[S.stop.id] || []).length; openSheet(linesSheetHtml()); },
+  openLines: () => { S.linesTall = false; S.prefEdit = null; S.linesTab = activePref(S.stop.id) ? 'prefs' : 'filters'; S.dirBtnSeen = !!selTarget().lines.length; openSheet(linesSheetHtml()); },
+  prefOff: () => { S.pref = null; drawPills(); drawBoard(); },
   openTime: () => openSheet(timeSheetHtml()),
   openMode: () => openSheet(modeSheetHtml()),
   arr: (ds) => { S.q.arrival = ds.v === '1'; renderResultsAndReload(); },
