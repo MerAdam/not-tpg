@@ -582,7 +582,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v105';
+const APP_VERSION = 'v106';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -1898,6 +1898,32 @@ let panelY0 = null;
     swipeSet(sw.card, Math.abs(sw.dx) > 36 ? Math.sign(sw.dx) * SWIPE_W : 0, true);
   });
 })();
+// Ouvre / ferme une carte de direction en douceur (sans tout redessiner), et ajuste la hauteur du panneau
+function dirAnimate(card, opening) {
+  const chips = card && card.querySelector('.chips'); if (!chips) return linesRedraw();
+  const chev = card.querySelector('[data-sheet=dirOpen] > span:last-child'), panel = sheetPanel();
+  const T = 'height .35s cubic-bezier(.22,1,.36,1), padding-bottom .35s cubic-bezier(.22,1,.36,1), opacity .25s ease';
+  if (chev) chev.style.transform = `rotate(${opening ? 90 : 0}deg)`;
+  const base = panel.scrollHeight;
+  chips.style.overflow = 'hidden'; chips.style.transition = 'none';
+  let delta;
+  if (opening) {
+    chips.style.display = ''; const h = chips.scrollHeight; delta = h;
+    chips.style.height = '0px'; chips.style.paddingBottom = '0px'; chips.style.opacity = '0';
+    void chips.offsetHeight; chips.style.transition = T;
+    chips.style.height = h + 'px'; chips.style.paddingBottom = '12px'; chips.style.opacity = '1';
+  } else {
+    const h = chips.offsetHeight; delta = -h;
+    chips.style.height = h + 'px'; chips.style.paddingBottom = '12px';
+    void chips.offsetHeight; chips.style.transition = T;
+    chips.style.height = '0px'; chips.style.paddingBottom = '0px'; chips.style.opacity = '0';
+  }
+  if (S.linesTall) panel.style.maxHeight = Math.min(base + delta, Math.round(innerHeight * 0.88)) + 'px';
+  setTimeout(() => {
+    chips.style.transition = ''; chips.style.height = ''; chips.style.paddingBottom = ''; chips.style.overflow = ''; chips.style.opacity = '';
+    if (!opening) chips.style.display = 'none';
+  }, 380);
+}
 function linesExpand(on) {
   const panel = sheetPanel(), dirs = $('#linesDirs'); if (!dirs) return;
   const from = panel.offsetHeight;
@@ -2026,7 +2052,10 @@ const SHEET = {
   dirClear: (ds) => { dirClear(ds.l); toast('Ligne ' + ds.l + ' : toutes les directions'); },
   dirOpen: (ds, el) => { if (Date.now() - (S.swipeAt || 0) < 400) return;
     const card = el.closest('.dir-card'); if (card && +card.dataset.x) { swipeSet(card, 0, true); return; } // carte ouverte : on la referme
-    const o = S.dirOpen || []; S.dirOpen = o.includes(ds.l) ? o.filter((x) => x !== ds.l) : o.concat([ds.l]); linesRedraw(); },
+    const o = S.dirOpen || [], opening = !o.includes(ds.l);
+    S.dirOpen = opening ? o.concat([ds.l]) : o.filter((x) => x !== ds.l);
+    dirAnimate(card, opening);
+  },
   dirAll: (ds) => { dirFilters[S.stop.id] = (dirFilters[S.stop.id] || []).filter((k) => !k.startsWith(ds.l + '|')); store.set('nt_dirs', dirFilters); linesRedraw(); drawPills(); drawBoard(); },
   dirToggle: (ds) => {
     const a = dirFilters[S.stop.id] || [], l = ds.k.split('|')[0];
