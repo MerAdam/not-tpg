@@ -398,7 +398,7 @@ const store = {
 };
 /* ---------- SAUVEGARDE (favoris, pendulaires, réglages) ----------
    Sur iPhone, supprimer l'app efface tout : on garde une copie sur le serveur, protégée par un nom + un code. */
-const BACKUP_KEYS = ['nt_favs', 'nt_filters', 'nt_commutes', 'nt_theme', 'nt_depmode', 'nt_walkspeed', 'nt_mapstyle', 'nt_mapdim', 'nt_geo_off'];
+const BACKUP_KEYS = ['nt_favs', 'nt_filters', 'nt_dirs', 'nt_commutes', 'nt_theme', 'nt_depmode', 'nt_walkspeed', 'nt_mapstyle', 'nt_mapdim', 'nt_geo_off'];
 const backupCfg = () => store.get('nt_backup', null);
 function backupData() { const d = {}; for (const k of BACKUP_KEYS) { const v = store.get(k, undefined); if (v !== undefined) d[k] = v; } return d; }
 async function backupApi(action, body) {
@@ -442,7 +442,7 @@ async function pullBackup() {
       if (k in data) localStorage.setItem(k, JSON.stringify(data[k])); else localStorage.removeItem(k);
     }
     localStorage.setItem('nt_backup', JSON.stringify({ ...b, at: j.at, err: null }));
-    favs = store.get('nt_favs', []); filters = store.get('nt_filters', {}); commutes = store.get('nt_commutes', []);
+    favs = store.get('nt_favs', []); filters = store.get('nt_filters', {}); dirFilters = store.get('nt_dirs', {}); commutes = store.get('nt_commutes', []);
     try { applyTheme(); } catch {}
     if (NT.sid) syncCommutes().catch(() => {});
     if (sheet.classList.contains('open')) return; // ne pas fermer une fenêtre ouverte
@@ -464,12 +464,6 @@ function openFromUrl(u) {
 }
 if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.open) openFromUrl(e.data.open); });
 if (new URLSearchParams(location.search).get('open')) setTimeout(() => { openFromUrl(location.href); history.replaceState(history.state, '', location.pathname); }, 300);
-// Retour dans l'app après le raccourci « Info Trafic » : on recharge l'info trafic et le panneau admin
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden || !ADM.waitShortcut || Date.now() - ADM.waitShortcut > 5 * 60000) return;
-  ADM.waitShortcut = 0;
-  setTimeout(async () => { AL.fetched = 0; await loadAlerts(true); if ($('#admPanel')) openAdmin(null); toast('Info trafic actualisée.'); }, 600);
-});
 setTimeout(pullBackup, 1500);
 async function restoreBackup(name, pin) {
   const j = await backupApi('load', { name, pin });
@@ -581,7 +575,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v96';
+const APP_VERSION = 'v97';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -628,6 +622,21 @@ function badge(cat, num, small) {
 /* ---------- état ---------- */
 let favs = store.get('nt_favs', []);
 let filters = store.get('nt_filters', {});
+let dirFilters = store.get('nt_dirs', {}); // { arrêt: ['9|Genève, Belle-Terre', …] } : directions choisies par ligne
+const dirKey = (d) => String(d.number || d.category) + '|' + d.to;
+// Un départ passe le filtre si sa ligne est choisie (ou aucune) et, si des directions sont choisies pour cette ligne, s'il va dans l'une d'elles
+function passFilter(stopId, d) {
+  const lines = filters[stopId] || [], dirs = dirFilters[stopId] || [], l = String(d.number || d.category);
+  if (lines.length && !lines.includes(l)) return false;
+  const forLine = dirs.filter((k) => k.startsWith(l + '|'));
+  return !forLine.length || forLine.includes(dirKey(d));
+}
+function setLineFilter(id, lines) {
+  filters[id] = lines; store.set('nt_filters', filters);
+  // on oublie les directions des lignes retirées
+  const keep = (dirFilters[id] || []).filter((k) => lines.includes(k.split('|')[0]));
+  dirFilters[id] = keep; store.set('nt_dirs', dirFilters);
+}
 let commutes = store.get('nt_commutes', []);
 const S = {
   screen: 'home', stop: null, fromText: '', toText: '', geo: null, editFavs: false,
@@ -1753,9 +1762,21 @@ function drawPills() {
   const timeTxt = boardLive() ? 'Maintenant'
     : (S.boardDate ? dateLabel(S.boardDate).replace(/^\w/, (c) => c.toUpperCase()) + (S.boardTime ? ' · ' + S.boardTime : '') : 'Dès ' + S.boardTime);
   el.innerHTML = `
-    <button class="pill ${active.length ? 'set' : ''}" data-act="openLines">${active.length ? 'Lignes ' + esc(active.join(', ')) : 'Toutes les lignes'} ${CARET}</button>
+    <button class="pill ${active.length ? 'set' : ''}" data-act="openLines">${active.length ? esc(linesLabel(S.stop.id)) : 'Toutes les lignes'} ${CARET}</button>
     <button class="pill ${boardLive() ? '' : 'set'}" data-act="openTime">${esc(timeTxt)} ${CARET}</button>
     <button class="pill" data-act="openMode" aria-label="Affichage des départs : ${depMode() === 'min' ? 'en minutes' : 'à l’heure'}">${depMode() === 'min' ? 'MN' : 'HR'} ${CARET}</button>`;
+}
+function linesLabel(id) {
+  const lines = filters[id] || [], dirs = dirFilters[id] || [];
+  const parts = lines.map((l) => { const ds = dirs.filter((k) => k.startsWith(l + '|')).map((k) => short(k.slice(l.length + 1)));
+    return ds.length ? l + ' → ' + ds.join(', ') : l; });
+  return (lines.length > 1 ? 'Lignes ' : 'Ligne ') + parts.join(' · ');
+}
+// Directions vues dans les départs pour une ligne (plus celles déjà choisies)
+function boardDirs(l) {
+  const set = new Set((dirFilters[S.stop.id] || []).filter((k) => k.startsWith(l + '|')));
+  boardAll().forEach((d) => { if (String(d.number || d.category) === l) set.add(dirKey(d)); });
+  return [...set].sort((a, b) => a.localeCompare(b, 'fr'));
 }
 function boardLines() {
   const m = new Map();
@@ -1787,7 +1808,17 @@ function linesSheetHtml() {
           style="${on ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">${esc(x.l)}</button>`;
       }).join('') || '<span class="small">Chargement des lignes…</span>'}
     </div>
-    <p class="small" style="margin:0 0 14px">Le choix est mémorisé pour cet arrêt.</p>
+    ${active.map((l) => {
+      const ds = boardDirs(l); if (ds.length < 2) return '';
+      const chosen = (dirFilters[S.stop.id] || []), c = lineStyle((lines.find((x) => x.l === l) || {}).cat, l);
+      return `<h3 class="label" style="margin:0 2px 8px;font-size:13px;display:flex;align-items:center;gap:6px">Directions ${badge((lines.find((x) => x.l === l) || {}).cat || 'B', l, true)}</h3>
+        <div class="chips" style="margin-bottom:16px">
+          <button class="chip ${ds.some((k) => chosen.includes(k)) ? '' : 'on-dark'}" data-sheet="dirAll" data-l="${esc(l)}">Toutes</button>
+          ${ds.map((k) => { const on = chosen.includes(k);
+            return `<button class="chip" data-sheet="dirToggle" data-k="${esc(k)}" aria-pressed="${on}" style="${on ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">→ ${esc(short(k.slice(l.length + 1)))}</button>`; }).join('')}
+        </div>`;
+    }).join('')}
+    <p class="small" style="margin:0 0 14px">${active.length ? 'Choisis aussi une direction si tu veux. ' : ''}Le choix est mémorisé pour cet arrêt.</p>
     <button class="primary w100" data-sheet="close">OK</button>`;
 }
 function modeSheetHtml() {
@@ -1849,8 +1880,7 @@ const SHEET = {
     ADM.exporting = false; drawAdmin();
   },
   admIncShare: () => { if (ADM.pdf) sharePdf(ADM.pdf); },
-  admShortcut: () => { ADM.waitShortcut = Date.now(); }, // au retour dans l'app, on recharge l'info trafic
-  admShortcutName: () => { const n = prompt('Nom exact de ton raccourci :', store.get('nt_shortcut', 'Info Trafic')); if (n && n.trim()) { store.set('nt_shortcut', n.trim()); drawAdmin(); } },
+  admTrafToggle: () => { ADM.trafOpen = !ADM.trafOpen; const b = $('#admTrafBody'), c = $('#admTrafChev'); if (b) b.style.display = ADM.trafOpen ? 'flex' : 'none'; if (c) c.style.transform = `rotate(${ADM.trafOpen ? 90 : 0}deg)`; },
   admClearImport: async (ds, el) => {
     if (!confirm('Retirer l’info trafic envoyée ? Les utilisateurs ne la verront plus.')) return;
     el.disabled = true;
@@ -1887,11 +1917,17 @@ const SHEET = {
   mapStyle: (ds) => { store.set('nt_mapstyle', ds.id); setBaseLayer(); $('#sheetBody').innerHTML = mapStylesHtml(); },
   mapDim: (ds, el) => { store.set('nt_mapdim', el.checked); setBaseLayer(); },
   close: () => closeSheet(),
-  lineAll: () => { filters[S.stop.id] = []; store.set('nt_filters', filters); $('#sheetBody').innerHTML = linesSheetHtml(); drawPills(); drawBoard(); },
+  lineAll: () => { setLineFilter(S.stop.id, []); $('#sheetBody').innerHTML = linesSheetHtml(); drawPills(); drawBoard(); },
   lineToggle: (ds) => {
     const a = filters[S.stop.id] || [];
-    filters[S.stop.id] = a.includes(ds.l) ? a.filter((x) => x !== ds.l) : a.concat([ds.l]);
-    store.set('nt_filters', filters); $('#sheetBody').innerHTML = linesSheetHtml(); drawPills(); drawBoard();
+    setLineFilter(S.stop.id, a.includes(ds.l) ? a.filter((x) => x !== ds.l) : a.concat([ds.l]));
+    $('#sheetBody').innerHTML = linesSheetHtml(); drawPills(); drawBoard();
+  },
+  dirAll: (ds) => { dirFilters[S.stop.id] = (dirFilters[S.stop.id] || []).filter((k) => !k.startsWith(ds.l + '|')); store.set('nt_dirs', dirFilters); $('#sheetBody').innerHTML = linesSheetHtml(); drawPills(); drawBoard(); },
+  dirToggle: (ds) => {
+    const a = dirFilters[S.stop.id] || [];
+    dirFilters[S.stop.id] = a.includes(ds.k) ? a.filter((x) => x !== ds.k) : a.concat([ds.k]);
+    store.set('nt_dirs', dirFilters); $('#sheetBody').innerHTML = linesSheetHtml(); drawPills(); drawBoard();
   },
   timeNow: () => { S.boardDate = ''; S.boardTime = ''; closeSheet(); drawPills(); reloadBoard(); },
   setMode: (ds) => { store.set('nt_depmode', ds.v); closeSheet(); drawPills(); drawBoard(); },
@@ -1980,7 +2016,7 @@ function drawBoard() {
     const prog = parseISO(d.stop.prognosis && d.stop.prognosis.departure);
     return (prog || new Date(p.getTime() + (d.stop.delay || 0) * 60000)).getTime();
   };
-  const filtered = boardAll().filter((d) => !active.length || active.includes(String(d.number || d.category)))
+  const filtered = boardAll().filter((d) => passFilter(f.id, d))
     .sort((a, b) => realOf(a) - realOf(b) || parseISO(a.stop.departure) - parseISO(b.stop.departure));
   // Départs précédents ajoutés en haut ; ensuite on n'affiche que les S.boardMax suivants
   const beforeKeys = new Set((S.boardBefore || []).map(depKey));
@@ -2849,6 +2885,8 @@ const TUTOS = [
       i: () => mock(`<div style="display:flex;gap:6px">${mPill('Toutes les lignes')}${mPill('Maintenant')}${mPill('HR', true)}</div><div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Quai L', '14:30<span class="st-early" style="font-size:12px">−4 · 14:26</span>')}${mRow('9', 'Vernier, Lignon Tours', 'Quai K', '14:33<span class="st-late" style="font-size:12px">+3 · 14:36</span>')}</div>`, tap(88, 14)) },
     { t: 'Filtrer les lignes', p: 'Touche <b>« Toutes les lignes »</b> et choisis une ou plusieurs lignes. Le filtre est <b>mémorisé pour cet arrêt</b> : la prochaine fois, il s’ouvrira déjà filtré.',
       i: () => mock(`<h3 style="margin:0;font-size:16px">Lignes</h3><div class="chips"><span class="chip">Toutes</span>${['1', '7', '15'].map((l, k) => { const c = lineStyle('B', l); return `<span class="chip line-chip" style="${k === 1 ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">${l}</span>`; }).join('')}</div>`, tap(52, 55)) },
+    { t: 'Filtrer une direction', p: 'Une fois une ligne choisie, ses <b>directions</b> apparaissent juste en dessous. Touche-en une pour ne voir que les départs <b>dans ce sens</b> (par exemple le 9 vers Belle-Terre). <b>Toutes</b> remet les deux sens. C’est aussi mémorisé pour cet arrêt.',
+      i: () => { const c = lineStyle('B', '9'); return mock(`<h3 style="margin:0;font-size:16px">Lignes</h3><div class="chips"><span class="chip">Toutes</span><span class="chip line-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bg}">9</span></div><div class="small" style="font-weight:800;display:flex;gap:6px;align-items:center">DIRECTIONS ${badge('B', '9', true)}</div><div class="chips"><span class="chip">Toutes</span><span class="chip" style="background:${c.bg};color:${c.fg};border-color:${c.bg}">→ Belle-Terre</span><span class="chip" style="border-color:${c.bg}">→ Petit-Bel-Air</span></div>`, tap(46, 80)); } },
     { t: 'Plus tôt, plus tard, autre jour', p: '<b>« Maintenant »</b> permet de choisir une <b>date et une heure</b>. Les boutons <b>Départs précédents</b> et <b>Départs suivants</b> chargent la suite. Tire la liste <b>vers le bas</b> pour actualiser.',
       i: () => mock(`<div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs précédents</span></div><div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Prévu 14:54 · quai L', '2 min')}</div><div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs suivants</span></div>`, tap(50, 16) + tap(50, 84)) }
   ] },
@@ -3247,16 +3285,17 @@ function drawAdmin() {
   }
   el.innerHTML = `<h2>Panneau admin</h2>${body}
     <div class="stack" style="gap:10px;margin-top:14px">
-      <div class="card" style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
-        <b>Mettre à jour l’info trafic à la main</b>
-        ${isIOS() ? `<a class="primary w100" href="shortcuts://run-shortcut?name=${encodeURIComponent(store.get('nt_shortcut', 'Info Trafic'))}" data-sheet="admShortcut" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Lancer le raccourci « ${esc(store.get('nt_shortcut', 'Info Trafic'))} »</a>
-        <span class="small">Ouvre l’app Raccourcis, envoie l’info trafic, puis reviens ici : la liste se met à jour toute seule. <button class="link" data-sheet="admShortcutName" style="padding:0;font-size:inherit">Changer le nom du raccourci</button></span>
-        <span class="small" style="border-top:1px solid var(--line2);padding-top:8px">Ou à la main :</span>` : ''}
+      <div class="card" style="padding:0;display:flex;flex-direction:column">
+        <button data-sheet="admTrafToggle" style="display:flex;align-items:center;gap:10px;padding:12px 14px;background:none;border:0;text-align:left;font:inherit;color:inherit;width:100%">
+          <b style="flex:1">Mettre à jour l’info trafic à la main</b>
+          <span id="admTrafChev" style="transition:transform .2s;transform:rotate(${ADM.trafOpen ? 90 : 0}deg);font-size:18px;opacity:.6">›</span></button>
+        <div id="admTrafBody" style="padding:0 14px 12px;flex-direction:column;gap:10px;display:${ADM.trafOpen ? 'flex' : 'none'}">
         <span class="small">1. Ouvre la page tpg ci-dessous dans Safari · 2. Tout sélectionner → Copier · 3. Colle ici et envoie. Tous les utilisateurs verront cette liste.</span>
         <a class="ghost w100" href="https://www.tpg.ch/fr/getInfoTrafic" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Ouvrir la page tpg (à copier)</a>
         <textarea id="admRaw" class="time-in" rows="3" placeholder="Colle ici le contenu copié" style="width:100%;height:auto;font-size:13px;padding:8px;resize:vertical"></textarea>
         <button class="primary w100" data-sheet="admImport">Envoyer l’info trafic</button>
         ${d && d.services && d.services.tpg.manualAt ? `<button class="ghost danger w100" data-sheet="admClearImport">Retirer l’info envoyée (${ago(d.services.tpg.manualAt)})</button>` : ''}
+        </div>
       </div>
       <button class="primary w100" data-sheet="admRefresh" ${ADM.loading ? 'disabled' : ''}>${ADM.loading ? 'Tests en cours…' : 'Tester maintenant'}</button>
       <button class="ghost w100" data-sheet="admNotify">M’envoyer une notification de test</button>
@@ -3486,11 +3525,11 @@ const ACT = {
   favUp: (ds) => { const i = +ds.i; [favs[i - 1], favs[i]] = [favs[i], favs[i - 1]]; store.set('nt_favs', favs); renderHome(); },
   favDel: (ds) => { favs.splice(+ds.i, 1); store.set('nt_favs', favs); if (!favs.length) S.editFavs = false; renderHome(); },
   openStop: (ds) => { S.stop = favs[+ds.i]; S.boardDate = ''; S.boardTime = ''; S.board = []; S.boardBefore = []; S.boardAfter = []; S.boardMax = 30; go('board'); },
-  lineAll: () => { filters[S.stop.id] = []; store.set('nt_filters', filters); drawBoard(); },
+  lineAll: () => { setLineFilter(S.stop.id, []); drawBoard(); },
   lineToggle: (ds) => {
     const a = filters[S.stop.id] || [];
-    filters[S.stop.id] = a.includes(ds.l) ? a.filter((x) => x !== ds.l) : a.concat([ds.l]);
-    store.set('nt_filters', filters); drawBoard();
+    setLineFilter(S.stop.id, a.includes(ds.l) ? a.filter((x) => x !== ds.l) : a.concat([ds.l]));
+    drawBoard();
   },
   favToggle: (ds, el) => {
     const f = S.stop;
