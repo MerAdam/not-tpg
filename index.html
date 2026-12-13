@@ -582,7 +582,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v106';
+const APP_VERSION = 'v107';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -1920,7 +1920,7 @@ function dirAnimate(card, opening) {
   }
   if (S.linesTall) panel.style.maxHeight = Math.min(base + delta, Math.round(innerHeight * 0.88)) + 'px';
   setTimeout(() => {
-    chips.style.transition = ''; chips.style.height = ''; chips.style.paddingBottom = ''; chips.style.overflow = ''; chips.style.opacity = '';
+    chips.style.transition = ''; chips.style.height = ''; chips.style.paddingBottom = '12px'; chips.style.overflow = ''; chips.style.opacity = ''; // la marge du bas fait partie du style de départ : on la remet
     if (!opening) chips.style.display = 'none';
   }, 380);
 }
