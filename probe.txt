@@ -1,0 +1,77 @@
+Annecy, Pringy Gare	B	14	SIB
+Annecy, Pringy Gare	B	272	AFO
+Annecy, Pringy Gare	B	80	SIB
+Annemasse, gare	B	4	TAC
+Annemasse, gare	B	5	TAC
+Annemasse, gare	B	8	TAC
+Annemasse, gare	B	T1	TAC
+Annemasse, gare	B	T2	TAC
+Collonge-Bellerive, Vésenaz	B	30	TPG
+Collonge-Bellerive, Vésenaz	B	30+	TPG
+Collonge-Bellerive, Vésenaz	B	38	TPG
+Genève, Bel-Air	B	10	TPG
+Genève, Bel-Air	B	19	TPG
+Genève, Bel-Air	B	2	TPG
+Genève, Bel-Air	B	20	TPG
+Genève, Bel-Air	B	3	TPG
+Genève, Bel-Air	B	5	TPG
+Genève, Bel-Air	B	6	TPG
+Genève, Bel-Air	B	7	TPG
+Genève, Bel-Air	B	80	TPG
+Genève, Bel-Air	T	12	TPG
+Genève, Bel-Air	T	14	TPG
+Genève, Bel-Air	T	17	TPG
+Genève, Bel-Air	T	18	TPG
+Genève, gare Cornavin	B	1	TPG
+Genève, gare Cornavin	B	10	TPG
+Genève, gare Cornavin	B	19	TPG
+Genève, gare Cornavin	B	20	TPG
+Genève, gare Cornavin	B	25	TPG
+Genève, gare Cornavin	B	3	TPG
+Genève, gare Cornavin	B	5	TPG
+Genève, gare Cornavin	B	6	TPG
+Genève, gare Cornavin	B	60	TPG
+Genève, gare Cornavin	B	8	TPG
+Genève, gare Cornavin	B	9	TPG
+Genève, gare Cornavin	T	14	TPG
+Genève, gare Cornavin	T	15	TPG
+Genève, gare Cornavin	T	18	TPG
+Genève-Aéroport	IC	1	SBB
+Genève-Aéroport	IR	001943	SBB
+Genève-Aéroport	IR	15	SBB
+Genève-Aéroport	IR	57	SBB
+Genève-Aéroport	IR	90	SBB
+Genève-Aéroport	IR	95	SBB
+Genève-Aéroport	R	L7	SBB
+Genève-Aéroport	RE	34	SBB
+Gex, Aiglette	B	106	TPC Auto
+Lancy-Pont-Rouge, gare	B	21	TPG
+Lancy-Pont-Rouge, gare	B	40	TPG
+Lancy-Pont-Rouge, gare	B	42	TPG
+Lancy-Pont-Rouge, gare	T	17	TPG
+Nyon, gare	B	803	BNP
+Nyon, gare	B	804	BNP
+Nyon, gare	B	805	BNP
+Nyon, gare	B	810	TPN
+Nyon, gare	B	811	TPN
+Nyon, gare	B	815	TPN
+Nyon, gare	B	817	TPN
+Nyon, gare	B	818	TPN
+Nyon, gare	B	820	PAG
+Nyon, gare	B	825	PAG
+Saint-Julien-en-Genevois, gare	B	C43	SNCF
+Saint-Julien-en-Genevois, gare	B	E02	SNCF
+Saint-Julien-en-Genevois, gare	B	E13	SNCF
+Saint-Julien-en-Genevois, gare	TER	C33	SNCF
+Saint-Julien-en-Genevois, gare	TER	C43	SNCF
+Thônex, Moillesulaz	T	12	TPG
+Thônex, Moillesulaz	T	17	TPG
+Vernier, Blandonnet	B	23	TPG
+Vernier, Blandonnet	B	28	TPG
+Vernier, Blandonnet	B	53	TPG
+Vernier, Blandonnet	B	54	TPG
+Vernier, Blandonnet	B	57	TPG
+Vernier, Blandonnet	B	68	TPG
+Vernier, Blandonnet	T	14	TPG
+Vernier, Blandonnet	T	18	TPG
+Veyrier, douane	B	8	TPG
