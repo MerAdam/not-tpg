@@ -575,7 +575,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v99';
+const APP_VERSION = 'v100';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -1767,10 +1767,8 @@ function drawPills() {
     <button class="pill" data-act="openMode" aria-label="Affichage des départs : ${depMode() === 'min' ? 'en minutes' : 'à l’heure'}">${depMode() === 'min' ? 'MN' : 'HR'} ${CARET}</button>`;
 }
 function linesLabel(id) {
-  const lines = filters[id] || [], dirs = dirFilters[id] || [];
-  const parts = [...lines].sort(byLineNum).map((l) => { const ds = dirs.filter((k) => k.startsWith(l + '|')).map((k) => short(k.slice(l.length + 1)));
-    return ds.length ? l + ' → ' + ds.join(', ') : l; });
-  return (lines.length > 1 ? 'Lignes ' : 'Ligne ') + parts.join(' · ');
+  const lines = [...(filters[id] || [])].sort(byLineNum);
+  return (lines.length > 1 ? 'Lignes ' : 'Ligne ') + lines.join(' · ');
 }
 // Directions vues dans les départs pour une ligne (plus celles déjà choisies)
 function boardDirs(l) {
@@ -1819,7 +1817,6 @@ function linesSheetHtml() {
           ${badge(cat, l, true)}<span style="flex:1;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${picked.length ? '→ ' + esc(picked.join(', ')) : '<span class="muted">Toutes les directions</span>'}</span>
           <span style="transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);font-size:18px;opacity:.6">›</span></button>
         <div class="chips" style="padding:0 12px 12px;${open ? '' : 'display:none'}">
-          <button class="chip ${ds.some((k) => chosen.includes(k)) ? '' : 'on-dark'}" data-sheet="dirAll" data-l="${esc(l)}">Toutes</button>
           ${ds.length ? '' : '<span class="small" style="align-self:center">Aucun départ chargé pour cette ligne</span>'}
           ${ds.map((k) => { const on = chosen.includes(k);
             return `<button class="chip" data-sheet="dirToggle" data-k="${esc(k)}" aria-pressed="${on}" style="${on ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">→ ${esc(short(k.slice(l.length + 1)))}</button>`; }).join('')}
@@ -2893,8 +2890,8 @@ const TUTOS = [
       i: () => mock(`<div style="display:flex;gap:6px">${mPill('Toutes les lignes')}${mPill('Maintenant')}${mPill('HR', true)}</div><div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Quai L', '14:30<span class="st-early" style="font-size:12px">−4 · 14:26</span>')}${mRow('9', 'Vernier, Lignon Tours', 'Quai K', '14:33<span class="st-late" style="font-size:12px">+3 · 14:36</span>')}</div>`, tap(88, 14)) },
     { t: 'Filtrer les lignes', p: 'Touche <b>« Toutes les lignes »</b> et choisis une ou plusieurs lignes. Le filtre est <b>mémorisé pour cet arrêt</b> : la prochaine fois, il s’ouvrira déjà filtré.',
       i: () => mock(`<h3 style="margin:0;font-size:16px">Lignes</h3><div class="chips"><span class="chip">Toutes</span>${['1', '7', '15'].map((l, k) => { const c = lineStyle('B', l); return `<span class="chip line-chip" style="${k === 1 ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">${l}</span>`; }).join('')}</div>`, tap(52, 55)) },
-    { t: 'Filtrer une direction', p: 'Une fois une ligne choisie, elle apparaît sous <b>Directions</b>. Touche-la pour <b>ouvrir ses sens</b>, puis touche-en un pour ne voir que les départs <b>dans ce sens</b> (par exemple le 9 vers Belle-Terre). <b>Toutes</b> remet les deux sens. C’est aussi mémorisé pour cet arrêt.',
-      i: () => { const c = lineStyle('B', '9'); return mock(`<h3 style="margin:0;font-size:16px">Lignes</h3><div class="chips"><span class="chip">Toutes</span><span class="chip line-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bg}">9</span></div><div class="small" style="font-weight:800;display:flex;gap:6px;align-items:center">DIRECTIONS ${badge('B', '9', true)}</div><div class="chips"><span class="chip">Toutes</span><span class="chip" style="background:${c.bg};color:${c.fg};border-color:${c.bg}">→ Belle-Terre</span><span class="chip" style="border-color:${c.bg}">→ Petit-Bel-Air</span></div>`, tap(46, 80)); } },
+    { t: 'Filtrer une direction', p: 'Une fois une ligne choisie, elle apparaît sous <b>Directions</b>. Touche-la pour <b>ouvrir ses sens</b>, puis touche-en un pour ne voir que les départs <b>dans ce sens</b> (par exemple le 9 vers Belle-Terre). Touche à nouveau le sens choisi pour revenir à <b>toutes les directions</b>. C’est aussi mémorisé pour cet arrêt.',
+      i: () => { const c = lineStyle('B', '9'); return mock(`<h3 style="margin:0;font-size:16px">Lignes</h3><div class="chips"><span class="chip">Toutes</span><span class="chip line-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bg}">9</span></div><div class="small" style="font-weight:800;display:flex;gap:6px;align-items:center">DIRECTIONS ${badge('B', '9', true)}</div><div class="chips"><span class="chip" style="background:${c.bg};color:${c.fg};border-color:${c.bg}">→ Belle-Terre</span><span class="chip" style="border-color:${c.bg}">→ Petit-Bel-Air</span></div>`, tap(46, 80)); } },
     { t: 'Plus tôt, plus tard, autre jour', p: '<b>« Maintenant »</b> permet de choisir une <b>date et une heure</b>. Les boutons <b>Départs précédents</b> et <b>Départs suivants</b> chargent la suite. Tire la liste <b>vers le bas</b> pour actualiser.',
       i: () => mock(`<div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs précédents</span></div><div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Prévu 14:54 · quai L', '2 min')}</div><div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs suivants</span></div>`, tap(50, 16) + tap(50, 84)) }
   ] },
