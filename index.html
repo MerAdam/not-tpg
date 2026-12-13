@@ -101,6 +101,9 @@
   .empty{margin:0;padding:20px 16px;color:var(--muted)}
   .empty-card{padding:24px 18px;text-align:center;color:var(--muted)}
   .badge{min-width:42px;height:30px;padding:0 8px;border-radius:8px;font-weight:900;font-size:15px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+  .badge-ex{display:inline-flex;flex-direction:column;align-items:center;gap:1px;flex:none}
+  .badge-ex.sm{flex-direction:row;gap:4px}
+  .ex-num{font-size:10.5px;font-weight:800;color:var(--muted);white-space:nowrap;line-height:1}
   .badge-sm{min-width:30px;height:22px;padding:0 6px;border-radius:6px;font-weight:900;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none}
   .controls{padding:2px 16px 12px;display:flex;flex-direction:column;gap:10px}
   .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -405,7 +408,7 @@ const store = {
 };
 /* ---------- SAUVEGARDE (favoris, pendulaires, réglages) ----------
    Sur iPhone, supprimer l'app efface tout : on garde une copie sur le serveur, protégée par un nom + un code. */
-const BACKUP_KEYS = ['nt_favs', 'nt_filters', 'nt_dirs', 'nt_commutes', 'nt_theme', 'nt_depmode', 'nt_walkspeed', 'nt_mapstyle', 'nt_mapdim', 'nt_geo_off'];
+const BACKUP_KEYS = ['nt_favs', 'nt_filters', 'nt_dirs', 'nt_oldnums', 'nt_commutes', 'nt_theme', 'nt_depmode', 'nt_walkspeed', 'nt_mapstyle', 'nt_mapdim', 'nt_geo_off'];
 const backupCfg = () => store.get('nt_backup', null);
 function backupData() { const d = {}; for (const k of BACKUP_KEYS) { const v = store.get(k, undefined); if (v !== undefined) d[k] = v; } return d; }
 async function backupApi(action, body) {
@@ -450,6 +453,7 @@ async function pullBackup() {
     }
     localStorage.setItem('nt_backup', JSON.stringify({ ...b, at: j.at, err: null }));
     favs = store.get('nt_favs', []); filters = store.get('nt_filters', {}); dirFilters = store.get('nt_dirs', {}); commutes = store.get('nt_commutes', []);
+    store.set('nt_renum_done', false); migrateRenum(); // une sauvegarde ancienne peut contenir les anciens numéros
     try { applyTheme(); } catch {}
     if (NT.sid) syncCommutes().catch(() => {});
     if (sheet.classList.contains('open')) return; // ne pas fermer une fenêtre ouverte
@@ -582,7 +586,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v109';
+const APP_VERSION = 'v110';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -627,7 +631,39 @@ function lineStyle(cat, num, op) {
 }
 function badge(cat, num, small, op) {
   const s = lineStyle(cat, num, op);
-  return `<span class="${small ? 'badge-sm' : 'badge'}" style="background:${s.bg};color:${s.fg}${s.other ? ';box-shadow:inset 0 0 0 2px var(--ink)' : ''}">${esc(num || cat || '?')}</span>`;
+  const b = `<span class="${small ? 'badge-sm' : 'badge'}" style="background:${s.bg};color:${s.fg}${s.other ? ';box-shadow:inset 0 0 0 2px var(--ink)' : ''}">${esc(num || cat || '?')}</span>`;
+  const o = !s.other && exOf(num);
+  if (!o) return b;
+  return small ? `<span class="badge-ex sm">${b}<span class="ex-num">ex-${esc(o)}</span></span>` : `<span class="badge-ex">${b}<span class="ex-num">ex-${esc(o)}</span></span>`;
+}
+// Renumérotation tpg du changement d'horaire de décembre 2026 : A, E, E+, G, G+, L deviennent des numéros.
+// Pendant la transition, l'ancien numéro peut s'afficher à côté du nouveau (« ex-E »), réglable dans Réglages.
+const RENUM = { A: '36', E: '30', 'E+': '130', G: '35', 'G+': '135', L: '76' };
+const OLD_OF = Object.fromEntries(Object.entries(RENUM).map(([o, n]) => [n, o]));
+const RENUM_END = Date.parse('2027-04-01T00:00:00+02:00'); // le réglage disparaît après le 31 mars 2027
+const renumActive = () => Date.now() < RENUM_END;
+const showOldNums = () => renumActive() && store.get('nt_oldnums', true);
+function exOf(num) { return showOldNums() ? OLD_OF[String(num || '').toUpperCase()] || '' : ''; }
+const lineAliases = (l) => { const k = String(l || '').toUpperCase(); return [k, RENUM[k], OLD_OF[k]].filter(Boolean); };
+// Une fois par appareil : les filtres, directions et trajets pendulaires enregistrés avec les anciens numéros passent aux nouveaux
+function migrateRenum() {
+  if (store.get('nt_renum_done', false)) return;
+  const nn = (x) => RENUM[String(x || '').toUpperCase()] || x;
+  try {
+    const f = store.get('nt_filters', {});
+    for (const id in f) f[id] = [...new Set((f[id] || []).map(nn))];
+    const dr = store.get('nt_dirs', {});
+    for (const id in dr) dr[id] = (dr[id] || []).map((k) => { const i = k.indexOf('|'); return i < 0 ? k : nn(k.slice(0, i)) + k.slice(i); });
+    const cm = store.get('nt_commutes', []);
+    let changed = false;
+    cm.forEach((c) => (c.picks || []).forEach((p) => {
+      (p.legs || []).forEach((l) => { const n = nn(l.num); if (n !== l.num) { l.num = n; changed = true; } });
+      if (p.legs) p.key = p.legs.map((l) => l.num || l.cat).join('+');
+    }));
+    store.set('nt_filters', f); store.set('nt_dirs', dr); filters = f; dirFilters = dr;
+    if (changed) { store.set('nt_commutes', cm); commutes = cm; setTimeout(() => { try { syncCommutes(); } catch {} }, 2000); }
+  } catch {}
+  store.set('nt_renum_done', true);
 }
 
 /* ---------- état ---------- */
@@ -1816,7 +1852,7 @@ function linesSheetHtml() {
       ${lines.map((x) => {
         const on = active.includes(x.l), c = lineStyle(x.cat, x.num, x.op);
         return `<button class="chip line-chip" data-sheet="lineToggle" data-l="${esc(x.l)}" aria-pressed="${on}"
-          style="${on ? `background:${c.onBg || c.bg};color:${c.onFg || c.fg};border-color:${c.onBg || c.bg}` : `border-color:${c.bd || c.bg}`}">${esc(x.l)}</button>`;
+          style="${on ? `background:${c.onBg || c.bg};color:${c.onFg || c.fg};border-color:${c.onBg || c.bg}` : `border-color:${c.bd || c.bg}`}">${esc(x.l)}${!c.other && exOf(x.l) ? ` <span style="font-size:11px;font-weight:800;opacity:.7">ex-${esc(exOf(x.l))}</span>` : ''}</button>`;
       }).join('') || '<span class="small">Chargement des lignes…</span>'}
     </div>
     <p class="small" style="margin:0 0 14px">Le choix est mémorisé pour cet arrêt.</p>
@@ -2734,7 +2770,7 @@ const sameDir = (dir, to) => {
   return a.includes(b) || b.includes(a);
 };
 function alertsFor(lines, stops, t, to) {
-  const L = (lines || []).map((x) => String(x || '').trim().toUpperCase()).filter(Boolean);
+  const L = (lines || []).map((x) => String(x || '').trim().toUpperCase()).filter(Boolean).flatMap(lineAliases);
   const st = new Set((stops || []).filter(Boolean).map(String));
   const when = t || new Date();
   if (when.getTime() > Date.now() + 24 * 3600e3 || when.getTime() < Date.now() - 6 * 3600e3) return [];
@@ -3018,7 +3054,7 @@ const TUTOS = [
     { t: 'Réorganiser tes favoris', p: 'Touche <b>Modifier</b> au-dessus de la liste : la flèche ↑ fait monter un arrêt, la corbeille le retire. Touche <b>Terminé</b> quand c’est fini.',
       i: () => mock(`<div style="display:flex;justify-content:space-between"><span class="label">Mes arrêts</span><span style="color:var(--accent);font-weight:800;font-size:13px">Terminé</span></div><div class="card list">${['Bel-Air', 'Plainpalais', 'Jean-Jacques'].map((n, k) => `<div class="m-field" style="justify-content:space-between"><span class="fav-name">${FAV_STAR}<span>${n}</span></span><span style="display:flex;gap:6px;color:var(--muted)">${k ? ICON.up : ''}<span style="color:var(--bad);display:inline-flex">${ICON.trash}</span></span></div>`).join('')}</div>`, tap(83, 55)) }
   ] },
-  { id: 'departs', v: 2, title: 'Lire les départs', slides: [
+  { id: 'departs', v: 3, title: 'Lire les départs', slides: [
     { t: 'La liste des départs', p: 'Chaque ligne montre le <b>numéro</b> aux couleurs tpg, la <b>destination</b>, l’heure prévue, le <b>quai</b>, et le temps avant le départ. La liste est triée dans l’<b>ordre réel de passage</b> et se met à jour toute seule.',
       i: () => mock(`<div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Prévu 14:54 · quai L', '2 min')}${mRow('9', 'Thônex, Belle-Terre', 'Prévu 15:02 · quai L', '10 min')}${mRow('9', 'Vernier, Lignon Tours', 'Prévu 15:02 · quai K', '13 min')}</div>`) },
     { t: 'MN ou HR', p: 'Le badge <b>MN / HR</b> change l’affichage. <b>MN</b> : minutes restantes, retard ou avance déjà compris. <b>HR</b> : l’heure prévue, avec en dessous l’écart et l’heure réelle (<span class="st-early">−4 · 14:26</span>, <span class="st-late">+3 · 14:33</span>).',
@@ -3038,6 +3074,9 @@ const TUTOS = [
           <div style="position:relative;overflow:hidden;border-radius:16px;margin-right:-1px"><div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px;transform:translateX(-60px)">${badge('B', '9', true)}<b style="flex:1;font-size:13px;white-space:nowrap">→ Belle-Terre</b><span style="opacity:.6">›</span></div>
             <span style="position:absolute;right:0;top:50%;margin-top:-17px;width:52px;height:34px;border-radius:12px;background:#EF4444;color:#fff;display:flex;align-items:center;justify-content:center">${ICON.trash}</span></div>
           <div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px">${badge('B', '10', true)}<span class="muted" style="flex:1;font-size:13px;font-weight:700">Toutes les directions</span><span style="opacity:.6">›</span></div>`, tap(88, 52)) },
+    { t: 'Nouveaux numéros de ligne', p: 'Depuis le changement d’horaire, les lignes <b>A, E, E+, G, G+ et L</b> ont un numéro (36, 30, 130, 35, 135, 76). Jusqu’à fin mars 2027, l’<b>ancien numéro</b> s’affiche en petit à côté du nouveau (« ex-E »). Tu peux le masquer dans <b>Réglages → Anciens numéros de ligne</b>. Tes filtres et trajets pendulaires ont été mis à jour automatiquement.',
+      i: () => { const row = (n, o, to, sub, big) => { const st = lineStyle('B', n); return `<div class="m-row"><span class="badge-ex"><span class="badge" style="background:${st.bg};color:${st.fg}">${n}</span><span class="ex-num">ex-${o}</span></span><div class="m-to"><span>${to}</span><small>${sub}</small></div><div class="m-big">${big}</div></div>`; };
+        return mock(`<div class="card list">${row('30', 'E', 'Hermance, village', 'Quai B', '14:30')}${row('35', 'G', 'Veigy, douane', 'Quai C', '14:33')}</div>`); } },
     { t: 'Plus tôt, plus tard, autre jour', p: '<b>« Maintenant »</b> permet de choisir une <b>date et une heure</b>. Les boutons <b>Départs précédents</b> et <b>Départs suivants</b> chargent la suite. Tire la liste <b>vers le bas</b> pour actualiser.',
       i: () => mock(`<div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs précédents</span></div><div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Prévu 14:54 · quai L', '2 min')}</div><div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs suivants</span></div>`, tap(50, 16) + tap(50, 84)) }
   ] },
@@ -3635,6 +3674,15 @@ function renderSettings() {
         </div>
         <p class="small" style="margin:0">« Système » suit automatiquement le réglage clair/sombre de ton téléphone.</p>
       </div>
+      ${renumActive() ? `<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+        <h2 class="label">Anciens numéros de ligne</h2>
+        <div class="seg" role="group" aria-label="Anciens numéros de ligne" style="display:flex">
+          <button class="${showOldNums() ? 'on' : ''}" data-act="oldNums" data-v="1" aria-pressed="${showOldNums()}" style="flex:1">Afficher</button>
+          <button class="${showOldNums() ? '' : 'on'}" data-act="oldNums" data-v="0" aria-pressed="${!showOldNums()}" style="flex:1">Masquer</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 12px">${Object.entries(RENUM).map(([o, n]) => `<span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;font-size:13px"><span class="badge-sm" style="background:var(--seg);color:var(--ink)">${o}</span>→${(() => { const st = lineStyle('B', n); return `<span class="badge-sm" style="background:${st.bg};color:${st.fg}">${n}</span>`; })()}</span>`).join('')}</div>
+        <p class="small" style="margin:0">Depuis le changement d’horaire, ces lignes ont un nouveau numéro. « Afficher » ajoute l’ancien à côté (« ex-E ») partout dans l’app, jusqu’à fin mars 2027.</p>
+      </div>` : ''}
       <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px">
         <h2 class="label">Vitesse de marche</h2>
         <div class="seg" role="group" aria-label="Vitesse de marche" style="display:flex">
@@ -3800,6 +3848,7 @@ const ACT = {
     if (S.screen === 'trip') renderTrip();
   },
   bellJourney: () => { if (S.journey) toggleBell(S.journey, S.stop).then(() => { if (S.screen === 'journey') { renderJourney(); popEl($('[data-act="bellJourney"]')); } }); },
+  oldNums: (ds) => { store.set('nt_oldnums', ds.v === '1'); renderSettings(); },
   walkSpeed: (ds) => {
     store.set('nt_walkspeed', ds.v);
     M.near = null; M.results = null; M.sel = null;
@@ -3942,6 +3991,7 @@ document.addEventListener('visibilitychange', () => {
 });
 applyTheme();
 go('home', false);
+migrateRenum();
 if (!store.get('nt_welcome_done', false)) dataReady.then(() => setTimeout(showWelcome, 400));
 else if (store.get('nt_seen_ver', null) !== APP_VERSION) setTimeout(() => toast('Application mise à jour', 4000), 900);
 store.set('nt_seen_ver', APP_VERSION);
