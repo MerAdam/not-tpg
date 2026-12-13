@@ -575,7 +575,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v97';
+const APP_VERSION = 'v98';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -1809,11 +1809,12 @@ function linesSheetHtml() {
       }).join('') || '<span class="small">Chargement des lignes…</span>'}
     </div>
     ${active.map((l) => {
-      const ds = boardDirs(l); if (ds.length < 2) return '';
+      const ds = boardDirs(l);
       const chosen = (dirFilters[S.stop.id] || []), c = lineStyle((lines.find((x) => x.l === l) || {}).cat, l);
       return `<h3 class="label" style="margin:0 2px 8px;font-size:13px;display:flex;align-items:center;gap:6px">Directions ${badge((lines.find((x) => x.l === l) || {}).cat || 'B', l, true)}</h3>
         <div class="chips" style="margin-bottom:16px">
           <button class="chip ${ds.some((k) => chosen.includes(k)) ? '' : 'on-dark'}" data-sheet="dirAll" data-l="${esc(l)}">Toutes</button>
+          ${ds.length ? '' : '<span class="small" style="align-self:center">Aucun départ chargé pour cette ligne</span>'}
           ${ds.map((k) => { const on = chosen.includes(k);
             return `<button class="chip" data-sheet="dirToggle" data-k="${esc(k)}" aria-pressed="${on}" style="${on ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">→ ${esc(short(k.slice(l.length + 1)))}</button>`; }).join('')}
         </div>`;
