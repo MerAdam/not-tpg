@@ -582,7 +582,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v108';
+const APP_VERSION = 'v109';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -616,14 +616,18 @@ function distM(a, b, c, d) {
   return Math.sqrt(x * x + y * y) * R;
 }
 
-function lineStyle(cat, num) {
+// Lignes du réseau tpg (opérateur TPG, ou partenaire d'une ligne tpg comme la 272). Les autres réseaux
+// (Annecy, Annemasse, Nyon…) réutilisent parfois les mêmes numéros : on les affiche en blanc, contour noir.
+const TPG_OPS = ['TPG', 'AFO'];
+const OTHER = { bg: 'var(--card)', fg: 'var(--ink)', other: true, bd: 'var(--ink)', onBg: 'var(--ink)', onFg: 'var(--ground)' };
+function lineStyle(cat, num, op) {
   const key = String(num || '').toUpperCase();
-  if (!cat || LOCAL_CATS.includes(cat)) return LINES[key] || TPG_ORANGE;
+  if (!cat || LOCAL_CATS.includes(cat)) return op && !TPG_OPS.includes(String(op).toUpperCase()) ? OTHER : (LINES[key] || TPG_ORANGE);
   return TRAIN;
 }
-function badge(cat, num, small) {
-  const s = lineStyle(cat, num);
-  return `<span class="${small ? 'badge-sm' : 'badge'}" style="background:${s.bg};color:${s.fg}">${esc(num || cat || '?')}</span>`;
+function badge(cat, num, small, op) {
+  const s = lineStyle(cat, num, op);
+  return `<span class="${small ? 'badge-sm' : 'badge'}" style="background:${s.bg};color:${s.fg}${s.other ? ';box-shadow:inset 0 0 0 2px var(--ink)' : ''}">${esc(num || cat || '?')}</span>`;
 }
 
 /* ---------- état ---------- */
@@ -656,7 +660,7 @@ const main = $('#main');
 /* ---------- liaisons ---------- */
 function mapConn(c) {
   const dep = parseISO(c.from.departure), arr = parseISO(c.to.arrival);
-  const legs = (c.sections || []).filter((s) => s.journey).map((s) => ({ cat: s.journey.category, num: s.journey.number }));
+  const legs = (c.sections || []).filter((s) => s.journey).map((s) => ({ cat: s.journey.category, num: s.journey.number, op: s.journey.operator }));
   return {
     dep, arr, depStr: hm(dep), arrStr: hm(arr), dur: Math.round((arr - dep) / 60000),
     transfers: c.transfers || 0, legs, key: legs.map((l) => l.num || l.cat).join('+'), delay: c.from.delay || 0, raw: c
@@ -1377,7 +1381,7 @@ async function mapPlan(force) {
     opts.sort((a, b) => a.cost - b.cost);
     const results = opts.slice(0, 8).map((x) => {
       const firstSec = (x.c.raw.sections || []).find((s) => s.journey);
-      const first = firstSec ? { cat: firstSec.journey.category, num: firstSec.journey.number, to: firstSec.journey.to } : { cat: '', num: '', to: '' };
+      const first = firstSec ? { cat: firstSec.journey.category, num: firstSec.journey.number, to: firstSec.journey.to, op: firstSec.journey.operator } : { cat: '', num: '', to: '' };
       return { stop: x.o.s, walk: x.o.walk, walkReal: real, c: x.c, arrive: x.arrive, leave: x.leave, endWalk: x.endWalk, tailWalk: x.tailWalk, lastStop: x.lastStop, destStop: x.destStop, first };
     });
     if (results.length) {
@@ -1464,7 +1468,7 @@ function drawWalkPanel(p) {
     const real = prog || new Date(planned.getTime() + (d.stop.delay || 0) * 60000);
     const ok = real.getTime() >= arrive.getTime() + MARGIN * 1000;
     const diff = Math.round((real - now) / 60000);
-    return `<div class="dep" style="${ok ? '' : 'opacity:.5'}">${badge(d.category, d.number)}<div class="dep-to"><span class="to">${esc(short(d.to))}</span><span class="small">${ok ? 'Prévu ' + hm(planned) : 'Trop tôt pour l’attraper'}${d.stop.platform ? ' · quai ' + esc(d.stop.platform) : ''}</span></div><div class="dep-r"><span class="big">${diff <= 59 ? (diff <= 0 ? 'Imm.' : diff + ' min') : hm(real)}</span></div></div>`;
+    return `<div class="dep" style="${ok ? '' : 'opacity:.5'}">${badge(d.category, d.number, false, d.operator)}<div class="dep-to"><span class="to">${esc(short(d.to))}</span><span class="small">${ok ? 'Prévu ' + hm(planned) : 'Trop tôt pour l’attraper'}${d.stop.platform ? ' · quai ' + esc(d.stop.platform) : ''}</span></div><div class="dep-r"><span class="big">${diff <= 59 ? (diff <= 0 ? 'Imm.' : diff + ' min') : hm(real)}</span></div></div>`;
   }).join('') : '<p class="empty">Aucun départ trouvé.</p>';
   p.innerHTML = `
     <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
@@ -1511,7 +1515,7 @@ function drawMapPanel() {
         return `<button class="card opt" data-act="mapSel" data-i="${i}">
           ${tags.trim() ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${tags}</div>` : ''}
           <span style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-weight:900;font-size:16px;line-height:1.25">${esc(short(r.stop.name))}</span><span class="small">${r.walkReal ? '' : '~'}${minsTxt(r.walk)} à pied</span></span>
-          <div class="conn-legs">${r.c.legs.map((l) => badge(l.cat, l.num, true)).join('')}<span class="small">à <b>${r.c.depStr}</b>${inTxt(r.c.dep)}</span></div>
+          <div class="conn-legs">${r.c.legs.map((l) => badge(l.cat, l.num, true, l.op)).join('')}<span class="small">à <b>${r.c.depStr}</b>${inTxt(r.c.dep)}</span></div>
           <div class="small">${leaveTxt(r.c.dep, r.walk)}</div>
           ${r.tailWalk >= 60 ? `<div class="small">Descendre à <b>${esc(short(r.lastStop))}</b>, puis ${minsTxt(r.tailWalk)} à pied</div>` : ''}
           <div class="small">Arrivée <b>${hm(new Date(r.arrive))}</b>${r.c.transfers ? ' · ' + r.c.transfers + ' changement' + (r.c.transfers > 1 ? 's' : '') : r.tailWalk >= 60 ? '' : ' · direct'}</div>
@@ -1579,19 +1583,19 @@ function drawSelPanel(p) {
     <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:8px">
       <button class="stn-link" data-act="mapStop" data-id="${esc(r.stop.id)}" style="font-weight:900;font-size:18px">${esc(short(r.stop.name))}</button>
       <div class="small" style="display:flex;align-items:center;gap:6px">${ICON.walk} ${minsTxt(wSec)} à pied${r.walk && r.walk.distance ? ' · ' + Math.round(r.walk.distance) + ' m' : ''}</div>
-      <div class="conn-legs">${r.c.legs.map((l) => badge(l.cat, l.num, true)).join('')}<span class="small">part de l’arrêt à <b>${r.c.depStr}</b> → ${r.c.arrStr}${r.endWalk ? ' + ' + minsTxt(r.endWalk) + ' à pied' : ''}</span></div>
+      <div class="conn-legs">${r.c.legs.map((l) => badge(l.cat, l.num, true, l.op)).join('')}<span class="small">part de l’arrêt à <b>${r.c.depStr}</b> → ${r.c.arrStr}${r.endWalk ? ' + ' + minsTxt(r.endWalk) + ' à pied' : ''}</span></div>
       <div style="font-weight:800;color:${leaveIn <= 2 ? 'var(--bad)' : 'var(--ink)'}">${leaveIn <= 0 ? 'Partir maintenant' : leaveIn <= 60 ? 'Partir dans ' + leaveIn + ' min' : 'Partir à ' + hm(leave) + dayTag(leave)}</div>
       <div class="small">Départ à pied à ${hm(leave)} pour être à l’arrêt 3 min avant le bus · arrivée ${hm(new Date(r.arrive))}</div>
       <button class="primary" data-act="mapTrip" style="height:44px">Voir le trajet complet</button>
     </div>
-    <h2 class="label" style="margin:4px 4px 0">${leaveIn > 60 ? 'Départs autour de cette heure' : 'Prochains départs'} · ${badge(r.first.cat, r.first.num, true)} ${esc(short(r.first.to))}</h2>
+    <h2 class="label" style="margin:4px 4px 0">${leaveIn > 60 ? 'Départs autour de cette heure' : 'Prochains départs'} · ${badge(r.first.cat, r.first.num, true, r.first.op)} ${esc(short(r.first.to))}</h2>
     <div class="card list">${r.deps === null ? '<p class="empty">Chargement…</p>' : r.deps.length ? r.deps.map((d) => {
       const planned = parseISO(d.stop.departure);
       const prog = parseISO(d.stop.prognosis && d.stop.prognosis.departure);
       const real = prog || new Date(planned.getTime() + (d.stop.delay || 0) * 60000);
       const diff = Math.round((real - now) / 60000);
       const reachable = real.getTime() >= now + (wSec + MARGIN) * 1000;
-      return `<div class="dep" style="${reachable ? '' : 'opacity:.5'}">${badge(d.category, d.number)}<div class="dep-to"><span class="to">${esc(short(d.to))}</span><span class="small">${reachable ? 'Prévu ' + hm(planned) : 'Trop tôt pour l’attraper'}${d.stop.platform ? ' · quai ' + esc(d.stop.platform) : ''}</span></div><div class="dep-r"><span class="big">${diff <= 59 ? (diff <= 0 ? 'Imm.' : diff + ' min') : hm(real)}</span></div></div>`;
+      return `<div class="dep" style="${reachable ? '' : 'opacity:.5'}">${badge(d.category, d.number, false, d.operator)}<div class="dep-to"><span class="to">${esc(short(d.to))}</span><span class="small">${reachable ? 'Prévu ' + hm(planned) : 'Trop tôt pour l’attraper'}${d.stop.platform ? ' · quai ' + esc(d.stop.platform) : ''}</span></div><div class="dep-r"><span class="big">${diff <= 59 ? (diff <= 0 ? 'Imm.' : diff + ' min') : hm(real)}</span></div></div>`;
     }).join('') : '<p class="empty">Aucun départ trouvé.</p>'}</div>
     <button class="ghost" data-act="mapStop" data-id="${esc(r.stop.id)}" style="align-self:center">Tous les départs de cet arrêt</button>`;
 }
@@ -1785,7 +1789,7 @@ function boardDirs(l) {
 }
 function boardLines() {
   const m = new Map();
-  S.board.forEach((d) => { const l = String(d.number || d.category); if (!m.has(l)) m.set(l, { l, cat: d.category, num: d.number }); });
+  S.board.forEach((d) => { const l = String(d.number || d.category); if (!m.has(l)) m.set(l, { l, cat: d.category, num: d.number, op: d.operator }); });
   return [...m.values()].sort((a, b) => a.l.localeCompare(b.l, 'fr', { numeric: true }));
 }
 
@@ -1810,9 +1814,9 @@ function linesSheetHtml() {
     <div class="chips" style="margin-bottom:16px">
       <button class="chip ${active.length ? '' : 'on-dark'}" data-sheet="lineAll">Toutes</button>
       ${lines.map((x) => {
-        const on = active.includes(x.l), c = lineStyle(x.cat, x.num);
+        const on = active.includes(x.l), c = lineStyle(x.cat, x.num, x.op);
         return `<button class="chip line-chip" data-sheet="lineToggle" data-l="${esc(x.l)}" aria-pressed="${on}"
-          style="${on ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">${esc(x.l)}</button>`;
+          style="${on ? `background:${c.onBg || c.bg};color:${c.onFg || c.fg};border-color:${c.onBg || c.bg}` : `border-color:${c.bd || c.bg}`}">${esc(x.l)}</button>`;
       }).join('') || '<span class="small">Chargement des lignes…</span>'}
     </div>
     <p class="small" style="margin:0 0 14px">Le choix est mémorisé pour cet arrêt.</p>
@@ -1821,17 +1825,17 @@ function linesSheetHtml() {
     ${active.length ? '<h3 class="label" style="margin:22px 2px 8px;font-size:13px">Directions</h3>' : ''}
     ${[...active].sort(byLineNum).map((l) => {
       const ds = boardDirs(l), open = (S.dirOpen || []).includes(l);
-      const chosen = (dirFilters[S.stop.id] || []), cat = (lines.find((x) => x.l === l) || {}).cat || 'B', c = lineStyle(cat, l);
+      const chosen = (dirFilters[S.stop.id] || []), ln = lines.find((x) => x.l === l) || {}, cat = ln.cat || 'B', c = lineStyle(cat, l, ln.op);
       const picked = ds.filter((k) => chosen.includes(k)).map((k) => short(k.slice(l.length + 1)));
       const bin = (side) => `<button class="swipe-del" data-side="${side}" data-sheet="dirClear" data-l="${esc(l)}" aria-label="Retirer le filtre de direction de la ligne ${esc(l)}" style="${side}:0">${ICON.trash}</button>`;
       return `${picked.length ? `<div class="swipe-wrap">${bin('left')}${bin('right')}` : ''}<div class="card dir-card" ${picked.length ? `data-swipe-l="${esc(l)}"` : ''} style="padding:0;margin-bottom:${picked.length ? 0 : 8}px;touch-action:pan-y;position:relative;z-index:1">
         <button data-sheet="dirOpen" data-l="${esc(l)}" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;background:none;border:0;text-align:left;font:inherit;color:inherit">
-          ${badge(cat, l, true)}<span style="flex:1;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${picked.length ? '→ ' + esc(picked.join(', ')) : '<span class="muted">Toutes les directions</span>'}</span>
+          ${badge(cat, l, true, ln.op)}<span style="flex:1;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${picked.length ? '→ ' + esc(picked.join(', ')) : '<span class="muted">Toutes les directions</span>'}</span>
           <span style="transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);font-size:18px;opacity:.6">›</span></button>
         <div class="chips" style="padding:0 12px 12px;${open ? '' : 'display:none'}">
           ${ds.length ? '' : '<span class="small" style="align-self:center">Aucun départ chargé pour cette ligne</span>'}
           ${ds.map((k) => { const on = chosen.includes(k);
-            return `<button class="chip" data-sheet="dirToggle" data-k="${esc(k)}" aria-pressed="${on}" style="${on ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">→ ${esc(short(k.slice(l.length + 1)))}</button>`; }).join('')}
+            return `<button class="chip" data-sheet="dirToggle" data-k="${esc(k)}" aria-pressed="${on}" style="${on ? `background:${c.onBg || c.bg};color:${c.onFg || c.fg};border-color:${c.onBg || c.bg}` : `border-color:${c.bd || c.bg}`}">→ ${esc(short(k.slice(l.length + 1)))}</button>`; }).join('')}
         </div></div>${picked.length ? '</div>' : ''}`;
     }).join('')}</div>`;
 }
@@ -2183,7 +2187,7 @@ function drawBoard() {
       big = pref + hm(real);
       if (delta) sub = `<span class="${dcls}">${fmtDelta(delta)} min</span>`;
     }
-    return `<button class="dep" data-act="openJourney" data-i="${i}"${past ? ' style="opacity:.5"' : ''}>${badge(d.category, d.number)}
+    return `<button class="dep" data-act="openJourney" data-i="${i}"${past ? ' style="opacity:.5"' : ''}>${badge(d.category, d.number, false, d.operator)}
       <div class="dep-to"><span class="to-line"><span class="to">${esc(short(d.to))}</span>${past ? '' : bellHtml(bellKey(S.stop.id, d), i)}</span>
         ${mode === 'time' ? (d.stop.platform ? `<span class="small">Quai ${esc(d.stop.platform)}</span>` : '') : `<span class="small">Prévu ${hm(planned)}${d.stop.platform ? ' · quai ' + esc(d.stop.platform) : ''}</span>`}
         ${warnHtml(alertsFor([d.number], [S.stop.id, ...(d.passList || []).map((p) => p.station && p.station.id)], real, d.to))}</div>
@@ -2315,7 +2319,7 @@ function renderJourney() {
 
   main.innerHTML = `
     <header class="top back">${backBtn()}
-      <div class="row gap" style="min-width:0;flex:1">${badge(d.category, d.number)}<h1 class="j-title" id="jTitle" style="font-size:20px">${esc(short(d.to))}</h1></div>
+      <div class="row gap" style="min-width:0;flex:1">${badge(d.category, d.number, false, d.operator)}<h1 class="j-title" id="jTitle" style="font-size:20px">${esc(short(d.to))}</h1></div>
       ${(parseISO(d.stop.departure) || 0) > Date.now() - 60000 ? `<button class="icon-btn bell ${hasBell(bellKey(S.stop.id, d)) ? 'on' : ''}" style="width:44px;height:44px;margin:0" data-act="bellJourney" aria-label="Suivre ce départ">${BELL(hasBell(bellKey(S.stop.id, d)))}</button>` : ''}
     </header>
     <div class="scroll stack">
@@ -2471,7 +2475,7 @@ function drawResults() {
       <button class="card conn" data-act="openTrip" data-i="${i}">
         <div class="conn-top"><span class="big2">${c.depStr} <span class="dash">–</span> ${c.arrStr}</span>
           <span class="row gap"><span class="muted" style="font-weight:700">${c.dur} min</span>${ICON.chev}</span></div>
-        <div class="conn-legs">${c.legs.map((l) => badge(l.cat, l.num, true)).join('') || `<span class="small">À pied</span>`}
+        <div class="conn-legs">${c.legs.map((l) => badge(l.cat, l.num, true, l.op)).join('') || `<span class="small">À pied</span>`}
           <span class="muted sm">${c.transfers ? c.transfers + ' changement' + (c.transfers > 1 ? 's' : '') : 'direct'}</span>
           ${c.delay ? `<span class="st-late ml">+${c.delay} min</span>` : ''}</div>
         ${warnHtml(connAlerts(c))}
@@ -2529,7 +2533,7 @@ function renderTrip() {
       <div class="leg" style="--c:${st.bg}">
         <div class="leg-t"></div><div class="rail"></div>
         <div class="leg-b">
-          <button class="mid leg-open" data-act="openLeg" data-i="${si}">${badge(j.category, j.number, true)}<span style="font-weight:800">direction ${esc(short(j.to))}</span>${legFollowed(s) ? '<span class="bell on" style="pointer-events:none">' + BELL(true) + '</span>' : ''}${ICON.chev}</button>
+          <button class="mid leg-open" data-act="openLeg" data-i="${si}">${badge(j.category, j.number, true, j.operator)}<span style="font-weight:800">direction ${esc(short(j.to))}</span>${legFollowed(s) ? '<span class="bell on" style="pointer-events:none">' + BELL(true) + '</span>' : ''}${ICON.chev}</button>
           ${warnHtml(alertsFor([j.number], (j.passList || []).map((p) => p.station && p.station.id), dep || new Date(), j.to))}
           ${pass.length ? `<details class="pass"><summary>${pass.length} arrêt${pass.length > 1 ? 's' : ''} intermédiaire${pass.length > 1 ? 's' : ''}</summary>
             <ol>${pass.map((p) => { const t = parseISO(p.departure || p.arrival); const id = sid(p), nm = (p.station && p.station.name) || ''; return id ? `<li><button class="pass-stop" data-act="openStopFromJourney" data-id="${esc(id)}" data-name="${esc(nm)}"><span>${t ? hm(t) : ''}</span><span>${esc(short(nm))}</span></button></li>` : `<li><span>${t ? hm(t) : ''}</span><span>${esc(short(nm))}</span></li>`; }).join('')}</ol></details>` : ''}
@@ -2580,7 +2584,7 @@ function renderCommutes() {
           </div>
           <div class="cm-list">${cm.picks.map((p, j) => `
             <button class="cm-row" data-act="openPick" data-i="${i}" data-j="${j}"><span class="cm-time">${p.dep} → ${p.arr}</span>
-              <span class="cm-legs">${p.legs.map((l) => badge(l.cat, l.num, true)).join('')}${todayIn(cm) ? warnHtml(alertsFor(p.legs.map((l) => l.num), [], todayAt(p.dep))) : ''}</span>
+              <span class="cm-legs">${p.legs.map((l) => badge(l.cat, l.num, true, l.op)).join('')}${todayIn(cm) ? warnHtml(alertsFor(p.legs.map((l) => l.num), [], todayAt(p.dep))) : ''}</span>
               <span id="st-${i}-${j}" class="small">${todayIn(cm) ? '…' : ''}</span>${ICON.chev}</button>`).join('')}
           </div>
           <div class="row gap">
@@ -2660,7 +2664,7 @@ function drawCands() {
       <div class="card list">${d.cands.map((c, i) => `
         <label class="cand"><input type="checkbox" data-ci="${i}" ${d.picks.includes(i) ? 'checked' : ''}>
           <span class="cm-time">${c.dep} → ${c.arr}</span>
-          <span class="cm-legs">${c.legs.map((l) => badge(l.cat, l.num, true)).join('')}</span>
+          <span class="cm-legs">${c.legs.map((l) => badge(l.cat, l.num, true, l.op)).join('')}</span>
           <span class="small">${c.dur} min</span></label>`).join('')}
       </div>
       <button class="primary" data-act="saveCommute">Enregistrer le trajet</button>
@@ -3020,14 +3024,14 @@ const TUTOS = [
     { t: 'MN ou HR', p: 'Le badge <b>MN / HR</b> change l’affichage. <b>MN</b> : minutes restantes, retard ou avance déjà compris. <b>HR</b> : l’heure prévue, avec en dessous l’écart et l’heure réelle (<span class="st-early">−4 · 14:26</span>, <span class="st-late">+3 · 14:33</span>).',
       i: () => mock(`<div style="display:flex;gap:6px">${mPill('Toutes les lignes')}${mPill('Maintenant')}${mPill('HR', true)}</div><div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Quai L', '14:30<span class="st-early" style="font-size:12px">−4 · 14:26</span>')}${mRow('9', 'Vernier, Lignon Tours', 'Quai K', '14:33<span class="st-late" style="font-size:12px">+3 · 14:36</span>')}</div>`, tap(88, 14)) },
     { t: 'Filtrer les lignes', p: 'Touche <b>« Toutes les lignes »</b> et choisis une ou plusieurs lignes. Le filtre est <b>mémorisé pour cet arrêt</b> : la prochaine fois, il s’ouvrira déjà filtré.',
-      i: () => mock(`<h3 style="margin:0;font-size:16px">Lignes</h3><div class="chips"><span class="chip">Toutes</span>${['1', '7', '15'].map((l, k) => { const c = lineStyle('B', l); return `<span class="chip line-chip" style="${k === 1 ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">${l}</span>`; }).join('')}</div>`, tap(52, 55)) },
+      i: () => mock(`<h3 style="margin:0;font-size:16px">Lignes</h3><div class="chips"><span class="chip">Toutes</span>${['1', '7', '15'].map((l, k) => { const c = lineStyle('B', l); return `<span class="chip line-chip" style="${k === 1 ? `background:${c.onBg || c.bg};color:${c.onFg || c.fg};border-color:${c.onBg || c.bg}` : `border-color:${c.bd || c.bg}`}">${l}</span>`; }).join('')}</div>`, tap(52, 55)) },
     { t: 'Filtrer une direction', p: 'Une fois une ligne choisie, un bouton <b>Directions</b> apparaît en haut à droite : touche-le (ou balaie le panneau vers le haut), il s’agrandit. Sous <b>OK</b>, touche la carte d’une ligne pour <b>ouvrir ses sens</b>, puis touche-en un pour ne voir que les départs <b>dans ce sens</b>. Si la ligne n’a que deux sens, en choisir un décoche l’autre. C’est mémorisé pour cet arrêt.',
       i: () => { const c = lineStyle('B', '9'), chip = (l, on) => { const k = lineStyle('B', l); return `<span class="chip line-chip" style="height:26px;min-width:36px;font-size:12px;${on ? `background:${k.bg};color:${k.fg};border-color:${k.bg}` : `border-color:${k.bg}`}">${l}</span>`; };
         return mock(`<div style="display:flex;align-items:center"><b style="flex:1;font-size:16px">Lignes</b><span class="pill" style="height:28px;font-size:12px;padding:0 10px">Directions <span style="display:inline-flex;transform:rotate(180deg)">${CARET}</span></span></div>
           <div class="chips" style="gap:6px;flex:none"><span class="chip" style="height:26px;font-size:12px">Toutes</span>${chip('6')}${chip('9', true)}${chip('10')}</div>
           <span class="primary" style="flex:none;height:28px;min-height:28px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:900">OK</span>
           <div class="card" style="flex:none;margin-top:4px;padding:7px 9px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:center;gap:8px">${badge('B', '9', true)}<b style="flex:1;font-size:12px">→ Belle-Terre</b><span style="opacity:.6;transform:rotate(90deg)">›</span></div>
-            <div class="chips" style="gap:6px"><span class="chip" style="height:26px;font-size:11.5px;background:${c.bg};color:${c.fg};border-color:${c.bg}">→ Belle-Terre</span><span class="chip" style="height:26px;font-size:11.5px;border-color:${c.bg}">→ Lignon Tours</span></div></div>`, tap(24, 90)); } },
+            <div class="chips" style="gap:6px"><span class="chip" style="height:26px;font-size:11.5px;background:${c.onBg || c.bg};color:${c.onFg || c.fg};border-color:${c.onBg || c.bg}">→ Belle-Terre</span><span class="chip" style="height:26px;font-size:11.5px;border-color:${c.bg}">→ Lignon Tours</span></div></div>`, tap(24, 90)); } },
     { t: 'Retirer un filtre de direction', p: 'Pour revenir à <b>toutes les directions</b>, touche à nouveau le sens choisi, ou <b>balaie la carte</b> de la ligne sur le côté : une <b>poubelle rouge</b> apparaît, touche-la. Pour refermer sans rien changer, touche la carte ou balaie-la dans l’autre sens.',
       i: () => mock(`<div class="small" style="font-weight:800;letter-spacing:.04em">DIRECTIONS</div>
           <div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px">${badge('B', '6', true)}<span class="muted" style="flex:1;font-size:13px;font-weight:700">Toutes les directions</span><span style="opacity:.6">›</span></div>
