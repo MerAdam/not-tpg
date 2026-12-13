@@ -575,7 +575,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v98';
+const APP_VERSION = 'v99';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -1768,7 +1768,7 @@ function drawPills() {
 }
 function linesLabel(id) {
   const lines = filters[id] || [], dirs = dirFilters[id] || [];
-  const parts = lines.map((l) => { const ds = dirs.filter((k) => k.startsWith(l + '|')).map((k) => short(k.slice(l.length + 1)));
+  const parts = [...lines].sort(byLineNum).map((l) => { const ds = dirs.filter((k) => k.startsWith(l + '|')).map((k) => short(k.slice(l.length + 1)));
     return ds.length ? l + ' → ' + ds.join(', ') : l; });
   return (lines.length > 1 ? 'Lignes ' : 'Ligne ') + parts.join(' · ');
 }
@@ -1796,6 +1796,7 @@ sheet.addEventListener('click', (e) => {
   const el = e.target.closest('[data-sheet]'); if (!el) return;
   const fn = SHEET[el.dataset.sheet]; if (fn) fn(el.dataset, el);
 });
+const byLineNum = (a, b) => String(a).localeCompare(String(b), 'fr', { numeric: true });
 function linesSheetHtml() {
   const active = filters[S.stop.id] || [];
   const lines = boardLines();
@@ -1808,17 +1809,22 @@ function linesSheetHtml() {
           style="${on ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">${esc(x.l)}</button>`;
       }).join('') || '<span class="small">Chargement des lignes…</span>'}
     </div>
-    ${active.map((l) => {
-      const ds = boardDirs(l);
-      const chosen = (dirFilters[S.stop.id] || []), c = lineStyle((lines.find((x) => x.l === l) || {}).cat, l);
-      return `<h3 class="label" style="margin:0 2px 8px;font-size:13px;display:flex;align-items:center;gap:6px">Directions ${badge((lines.find((x) => x.l === l) || {}).cat || 'B', l, true)}</h3>
-        <div class="chips" style="margin-bottom:16px">
+    ${active.length ? '<h3 class="label" style="margin:0 2px 8px;font-size:13px">Directions</h3>' : ''}
+    ${[...active].sort(byLineNum).map((l) => {
+      const ds = boardDirs(l), open = (S.dirOpen || []).includes(l);
+      const chosen = (dirFilters[S.stop.id] || []), cat = (lines.find((x) => x.l === l) || {}).cat || 'B', c = lineStyle(cat, l);
+      const picked = ds.filter((k) => chosen.includes(k)).map((k) => short(k.slice(l.length + 1)));
+      return `<div class="card" style="padding:0;margin-bottom:8px">
+        <button data-sheet="dirOpen" data-l="${esc(l)}" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;background:none;border:0;text-align:left;font:inherit;color:inherit">
+          ${badge(cat, l, true)}<span style="flex:1;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${picked.length ? '→ ' + esc(picked.join(', ')) : '<span class="muted">Toutes les directions</span>'}</span>
+          <span style="transition:transform .2s;transform:rotate(${open ? 90 : 0}deg);font-size:18px;opacity:.6">›</span></button>
+        <div class="chips" style="padding:0 12px 12px;${open ? '' : 'display:none'}">
           <button class="chip ${ds.some((k) => chosen.includes(k)) ? '' : 'on-dark'}" data-sheet="dirAll" data-l="${esc(l)}">Toutes</button>
           ${ds.length ? '' : '<span class="small" style="align-self:center">Aucun départ chargé pour cette ligne</span>'}
           ${ds.map((k) => { const on = chosen.includes(k);
             return `<button class="chip" data-sheet="dirToggle" data-k="${esc(k)}" aria-pressed="${on}" style="${on ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">→ ${esc(short(k.slice(l.length + 1)))}</button>`; }).join('')}
-        </div>`;
-    }).join('')}
+        </div></div>`;
+    }).join('')}${active.length ? '<div style="height:8px"></div>' : ''}
     <p class="small" style="margin:0 0 14px">${active.length ? 'Choisis aussi une direction si tu veux. ' : ''}Le choix est mémorisé pour cet arrêt.</p>
     <button class="primary w100" data-sheet="close">OK</button>`;
 }
@@ -1924,6 +1930,7 @@ const SHEET = {
     setLineFilter(S.stop.id, a.includes(ds.l) ? a.filter((x) => x !== ds.l) : a.concat([ds.l]));
     $('#sheetBody').innerHTML = linesSheetHtml(); drawPills(); drawBoard();
   },
+  dirOpen: (ds) => { const o = S.dirOpen || []; S.dirOpen = o.includes(ds.l) ? o.filter((x) => x !== ds.l) : o.concat([ds.l]); $('#sheetBody').innerHTML = linesSheetHtml(); },
   dirAll: (ds) => { dirFilters[S.stop.id] = (dirFilters[S.stop.id] || []).filter((k) => !k.startsWith(ds.l + '|')); store.set('nt_dirs', dirFilters); $('#sheetBody').innerHTML = linesSheetHtml(); drawPills(); drawBoard(); },
   dirToggle: (ds) => {
     const a = dirFilters[S.stop.id] || [];
@@ -2886,7 +2893,7 @@ const TUTOS = [
       i: () => mock(`<div style="display:flex;gap:6px">${mPill('Toutes les lignes')}${mPill('Maintenant')}${mPill('HR', true)}</div><div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Quai L', '14:30<span class="st-early" style="font-size:12px">−4 · 14:26</span>')}${mRow('9', 'Vernier, Lignon Tours', 'Quai K', '14:33<span class="st-late" style="font-size:12px">+3 · 14:36</span>')}</div>`, tap(88, 14)) },
     { t: 'Filtrer les lignes', p: 'Touche <b>« Toutes les lignes »</b> et choisis une ou plusieurs lignes. Le filtre est <b>mémorisé pour cet arrêt</b> : la prochaine fois, il s’ouvrira déjà filtré.',
       i: () => mock(`<h3 style="margin:0;font-size:16px">Lignes</h3><div class="chips"><span class="chip">Toutes</span>${['1', '7', '15'].map((l, k) => { const c = lineStyle('B', l); return `<span class="chip line-chip" style="${k === 1 ? `background:${c.bg};color:${c.fg};border-color:${c.bg}` : `border-color:${c.bg}`}">${l}</span>`; }).join('')}</div>`, tap(52, 55)) },
-    { t: 'Filtrer une direction', p: 'Une fois une ligne choisie, ses <b>directions</b> apparaissent juste en dessous. Touche-en une pour ne voir que les départs <b>dans ce sens</b> (par exemple le 9 vers Belle-Terre). <b>Toutes</b> remet les deux sens. C’est aussi mémorisé pour cet arrêt.',
+    { t: 'Filtrer une direction', p: 'Une fois une ligne choisie, elle apparaît sous <b>Directions</b>. Touche-la pour <b>ouvrir ses sens</b>, puis touche-en un pour ne voir que les départs <b>dans ce sens</b> (par exemple le 9 vers Belle-Terre). <b>Toutes</b> remet les deux sens. C’est aussi mémorisé pour cet arrêt.',
       i: () => { const c = lineStyle('B', '9'); return mock(`<h3 style="margin:0;font-size:16px">Lignes</h3><div class="chips"><span class="chip">Toutes</span><span class="chip line-chip" style="background:${c.bg};color:${c.fg};border-color:${c.bg}">9</span></div><div class="small" style="font-weight:800;display:flex;gap:6px;align-items:center">DIRECTIONS ${badge('B', '9', true)}</div><div class="chips"><span class="chip">Toutes</span><span class="chip" style="background:${c.bg};color:${c.fg};border-color:${c.bg}">→ Belle-Terre</span><span class="chip" style="border-color:${c.bg}">→ Petit-Bel-Air</span></div>`, tap(46, 80)); } },
     { t: 'Plus tôt, plus tard, autre jour', p: '<b>« Maintenant »</b> permet de choisir une <b>date et une heure</b>. Les boutons <b>Départs précédents</b> et <b>Départs suivants</b> chargent la suite. Tire la liste <b>vers le bas</b> pour actualiser.',
       i: () => mock(`<div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs précédents</span></div><div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Prévu 14:54 · quai L', '2 min')}</div><div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs suivants</span></div>`, tap(50, 16) + tap(50, 84)) }
