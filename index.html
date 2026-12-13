@@ -103,8 +103,8 @@
   .badge{min-width:42px;height:30px;padding:0 8px;border-radius:8px;font-weight:900;font-size:15px;display:inline-flex;align-items:center;justify-content:center;flex:none}
   .badge-ex{display:inline-flex;flex-direction:column;align-items:center;gap:3px;flex:none}
   .badge-ex.sm{flex-direction:row;gap:4px}
-  .ex-num{font-size:13px;font-weight:800;color:var(--muted);white-space:nowrap;line-height:1}
-  .badge-ex.sm .ex-num{font-size:12px}
+  .ex-badge{height:17px;min-width:24px;padding:0 5px;border-radius:5px;font-size:11.5px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;line-height:1;flex:none}
+  .badge-ex.sm .ex-badge{height:16px;min-width:20px;font-size:10.5px}
   .badge-sm{min-width:30px;height:22px;padding:0 6px;border-radius:6px;font-weight:900;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none}
   .controls{padding:2px 16px 12px;display:flex;flex-direction:column;gap:10px}
   .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -587,7 +587,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v111';
+const APP_VERSION = 'v112';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -635,11 +635,14 @@ function badge(cat, num, small, op) {
   const b = `<span class="${small ? 'badge-sm' : 'badge'}" style="background:${s.bg};color:${s.fg}${s.other ? ';box-shadow:inset 0 0 0 2px var(--ink)' : ''}">${esc(num || cat || '?')}</span>`;
   const o = !s.other && exOf(num);
   if (!o) return b;
-  return small ? `<span class="badge-ex sm">${b}<span class="ex-num">ex-${esc(o)}</span></span>` : `<span class="badge-ex">${b}<span class="ex-num">ex-${esc(o)}</span></span>`;
+  return `<span class="badge-ex${small ? ' sm' : ''}">${b}${oldBadge(o)}</span>`;
 }
 // Renumérotation tpg du changement d'horaire de décembre 2026 : A, E, E+, G, G+, L deviennent des numéros.
-// Pendant la transition, l'ancien numéro peut s'afficher à côté du nouveau (« ex-E »), réglable dans Réglages.
+// Pendant la transition, l'ancien numéro peut s'afficher sous le nouveau (petit badge à sa couleur d'origine), réglable dans Réglages.
 const RENUM = { A: '36', E: '30', 'E+': '130', G: '35', 'G+': '135', L: '76' };
+// Couleurs des anciennes lignes (pour le petit badge de l'ancien numéro, même si les données ne les ont plus)
+const OLD_COLORS = { A: ['#FF7E00', '#1A1200'], E: ['#FF7E00', '#1A1200'], 'E+': ['#000000', '#FFFFFF'], G: ['#FF9BAA', '#000000'], 'G+': ['#000000', '#FFFFFF'], L: ['#FF7E00', '#1A1200'] };
+const oldBadge = (o) => { const [bg, fg] = OLD_COLORS[o] || ['var(--seg)', 'var(--ink)']; return `<span class="ex-badge" style="background:${bg};color:${fg}" aria-label="ancienne ligne ${esc(o)}">${esc(o)}</span>`; };
 const OLD_OF = Object.fromEntries(Object.entries(RENUM).map(([o, n]) => [n, o]));
 const RENUM_END = Date.parse('2027-04-01T00:00:00+02:00'); // le réglage disparaît après le 31 mars 2027
 const renumActive = () => Date.now() < RENUM_END;
@@ -1853,7 +1856,7 @@ function linesSheetHtml() {
       ${lines.map((x) => {
         const on = active.includes(x.l), c = lineStyle(x.cat, x.num, x.op);
         return `<button class="chip line-chip" data-sheet="lineToggle" data-l="${esc(x.l)}" aria-pressed="${on}"
-          style="${on ? `background:${c.onBg || c.bg};color:${c.onFg || c.fg};border-color:${c.onBg || c.bg}` : `border-color:${c.bd || c.bg}`}">${esc(x.l)}${!c.other && exOf(x.l) ? ` <span style="font-size:11px;font-weight:800;opacity:.7">ex-${esc(exOf(x.l))}</span>` : ''}</button>`;
+          style="${on ? `background:${c.onBg || c.bg};color:${c.onFg || c.fg};border-color:${c.onBg || c.bg}` : `border-color:${c.bd || c.bg}`}">${esc(x.l)}${!c.other && exOf(x.l) ? ` ${oldBadge(exOf(x.l))}` : ''}</button>`;
       }).join('') || '<span class="small">Chargement des lignes…</span>'}
     </div>
     <p class="small" style="margin:0 0 14px">Le choix est mémorisé pour cet arrêt.</p>
@@ -3075,8 +3078,8 @@ const TUTOS = [
           <div style="position:relative;overflow:hidden;border-radius:16px;margin-right:-1px"><div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px;transform:translateX(-60px)">${badge('B', '9', true)}<b style="flex:1;font-size:13px;white-space:nowrap">→ Belle-Terre</b><span style="opacity:.6">›</span></div>
             <span style="position:absolute;right:0;top:50%;margin-top:-17px;width:52px;height:34px;border-radius:12px;background:#EF4444;color:#fff;display:flex;align-items:center;justify-content:center">${ICON.trash}</span></div>
           <div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px">${badge('B', '10', true)}<span class="muted" style="flex:1;font-size:13px;font-weight:700">Toutes les directions</span><span style="opacity:.6">›</span></div>`, tap(88, 52)) },
-    { t: 'Nouveaux numéros de ligne', p: 'Depuis le changement d’horaire, les lignes <b>A, E, E+, G, G+ et L</b> ont un numéro (36, 30, 130, 35, 135, 76). Jusqu’à fin mars 2027, l’<b>ancien numéro</b> s’affiche en petit à côté du nouveau (« ex-E »). Tu peux le masquer dans <b>Réglages → Anciens numéros de ligne</b>. Tes filtres et trajets pendulaires ont été mis à jour automatiquement.',
-      i: () => { const row = (n, o, to, sub, big) => { const st = lineStyle('B', n); return `<div class="m-row"><span class="badge-ex"><span class="badge" style="background:${st.bg};color:${st.fg}">${n}</span><span class="ex-num">ex-${o}</span></span><div class="m-to"><span>${to}</span><small>${sub}</small></div><div class="m-big">${big}</div></div>`; };
+    { t: 'Nouveaux numéros de ligne', p: 'Depuis le changement d’horaire, les lignes <b>A, E, E+, G, G+ et L</b> ont un numéro (36, 30, 130, 35, 135, 76). Jusqu’à fin mars 2027, l’<b>ancien numéro</b> s’affiche en petit sous le nouveau, dans sa <b>couleur d’origine</b>. Tu peux le masquer dans <b>Réglages → Anciens numéros de ligne</b>. Tes filtres et trajets pendulaires ont été mis à jour automatiquement.',
+      i: () => { const row = (n, o, to, sub, big) => { const st = lineStyle('B', n); return `<div class="m-row"><span class="badge-ex"><span class="badge" style="background:${st.bg};color:${st.fg}">${n}</span>${oldBadge(o)}</span><div class="m-to"><span>${to}</span><small>${sub}</small></div><div class="m-big">${big}</div></div>`; };
         return mock(`<div class="card list">${row('30', 'E', 'Hermance, village', 'Quai B', '14:30')}${row('35', 'G', 'Veigy, douane', 'Quai C', '14:33')}</div>`); } },
     { t: 'Plus tôt, plus tard, autre jour', p: '<b>« Maintenant »</b> permet de choisir une <b>date et une heure</b>. Les boutons <b>Départs précédents</b> et <b>Départs suivants</b> chargent la suite. Tire la liste <b>vers le bas</b> pour actualiser.',
       i: () => mock(`<div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs précédents</span></div><div class="card list">${mRow('7', 'Vessy, Grands-Esserts', 'Prévu 14:54 · quai L', '2 min')}</div><div style="display:flex;justify-content:center"><span class="ghost" style="display:inline-flex;align-items:center;height:32px;font-size:13px">Départs suivants</span></div>`, tap(50, 16) + tap(50, 84)) }
@@ -3681,8 +3684,8 @@ function renderSettings() {
           <button class="${showOldNums() ? 'on' : ''}" data-act="oldNums" data-v="1" aria-pressed="${showOldNums()}" style="flex:1">Afficher</button>
           <button class="${showOldNums() ? '' : 'on'}" data-act="oldNums" data-v="0" aria-pressed="${!showOldNums()}" style="flex:1">Masquer</button>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px 12px">${Object.entries(RENUM).map(([o, n]) => `<span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;font-size:13px"><span class="badge-sm" style="background:var(--seg);color:var(--ink)">${o}</span>→${(() => { const st = lineStyle('B', n); return `<span class="badge-sm" style="background:${st.bg};color:${st.fg}">${n}</span>`; })()}</span>`).join('')}</div>
-        <p class="small" style="margin:0">Depuis le changement d’horaire, ces lignes ont un nouveau numéro. « Afficher » ajoute l’ancien à côté (« ex-E ») partout dans l’app, jusqu’à fin mars 2027.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 12px">${Object.entries(RENUM).map(([o, n]) => `<span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;font-size:13px">${(() => { const [bg, fg] = OLD_COLORS[o]; return `<span class="badge-sm" style="background:${bg};color:${fg}">${o}</span>`; })()}→${(() => { const st = lineStyle('B', n); return `<span class="badge-sm" style="background:${st.bg};color:${st.fg}">${n}</span>`; })()}</span>`).join('')}</div>
+        <p class="small" style="margin:0">Depuis le changement d’horaire, ces lignes ont un nouveau numéro. « Afficher » ajoute l’ancien numéro en petit, dans sa couleur d’origine, sous le nouveau partout dans l’app, jusqu’à fin mars 2027.</p>
       </div>` : ''}
       <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px">
         <h2 class="label">Vitesse de marche</h2>
