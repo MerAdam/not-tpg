@@ -151,6 +151,7 @@
   .empty{margin:0;padding:20px 16px;color:var(--muted)}
   .empty-card{padding:24px 18px;text-align:center;color:var(--muted)}
   .badge{min-width:42px;height:30px;padding:0 8px;border-radius:8px;font-weight:900;font-size:15px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+  #pills .pill{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
   .badge-ex{display:inline-flex;flex-direction:column;align-items:center;gap:3px;flex:none}
   .badge-ex.sm{flex-direction:row;gap:4px}
   .ex-badge{height:17px;min-width:24px;padding:0 5px;border-radius:5px;font-size:11.5px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;line-height:1;flex:none}
@@ -637,7 +638,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v115';
+const APP_VERSION = 'v116';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -741,6 +742,27 @@ function selSet(lines, dirs) {
   filters[S.stop.id] = lines; dirFilters[S.stop.id] = dirs; store.set('nt_filters', filters); store.set('nt_dirs', dirFilters);
   if (prefOn[S.stop.id]) setPrefOn(S.stop.id, null); // un filtre choisi reprend la main sur la préférence
 }
+// Appui long sur le bouton des lignes du tableau horaire : tout désactiver (filtres, directions et préférence)
+function clearAllFilters() {
+  const id = S.stop && S.stop.id; if (!id) return;
+  const had = (filters[id] || []).length || (dirFilters[id] || []).length || prefOn[id];
+  filters[id] = []; dirFilters[id] = []; store.set('nt_filters', filters); store.set('nt_dirs', dirFilters); setPrefOn(id, null);
+  drawPills(); drawBoard();
+  try { navigator.vibrate && navigator.vibrate(15); } catch {}
+  toast(had ? 'Filtres et préférence désactivés.' : 'Aucun filtre à désactiver.');
+}
+(() => {
+  let t = null, x0 = 0, y0 = 0;
+  const cancel = () => { clearTimeout(t); t = null; };
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('#pills [data-act=openLines]'); if (!b) return;
+    x0 = e.clientX; y0 = e.clientY; cancel();
+    t = setTimeout(() => { t = null; S.longAt = Date.now(); clearAllFilters(); }, 550);
+  });
+  document.addEventListener('pointermove', (e) => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) cancel(); });
+  ['pointerup', 'pointercancel', 'scroll'].forEach((ev) => document.addEventListener(ev, cancel, true));
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest('#pills')) e.preventDefault(); });
+})();
 function selChanged() { linesRedraw(); if (!S.prefEdit) { drawPills(); drawBoard(); } }
 function passFilter(stopId, d) {
   const sel = curSel(stopId), lines = sel.lines, dirs = sel.dirs, l = String(d.number || d.category);
@@ -3209,7 +3231,7 @@ const TUTOS = [
           <div style="position:relative;overflow:hidden;border-radius:16px;margin-right:-1px"><div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px;transform:translateX(-60px)">${badge('B', '9', true)}<b style="flex:1;font-size:13px;white-space:nowrap">→ Belle-Terre</b><span style="opacity:.6">›</span></div>
             <span style="position:absolute;right:0;top:50%;margin-top:-17px;width:52px;height:34px;border-radius:12px;background:#EF4444;color:#fff;display:flex;align-items:center;justify-content:center">${ICON.trash}</span></div>
           <div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px">${badge('B', '10', true)}<span class="muted" style="flex:1;font-size:13px;font-weight:700">Toutes les directions</span><span style="opacity:.6">›</span></div>`, tap(88, 52)) },
-    { t: 'Préférences', p: 'Dans le panneau des lignes, l’onglet <b>Préférences</b> enregistre des <b>profils de filtres</b> pour l’arrêt (par exemple « Boulot » : le 9 vers Belle-Terre). Crée-la avec <b>+ Nouvelle préférence</b>, puis <b>touche-la pour l’activer</b> : elle remplace tes filtres et reste active, même quand tu reviens plus tard. Choisir un filtre la désactive. Retouche-la ou appuie sur <b>×</b> pour la désactiver ; balaie-la pour la supprimer.',
+    { t: 'Préférences', p: 'Dans le panneau des lignes, l’onglet <b>Préférences</b> enregistre des <b>profils de filtres</b> pour l’arrêt (par exemple « Boulot » : le 9 vers Belle-Terre). Crée-la avec <b>+ Nouvelle préférence</b>, puis <b>touche-la pour l’activer</b> : elle remplace tes filtres et reste active, même quand tu reviens plus tard. Choisir un filtre la désactive. Retouche-la ou appuie sur <b>×</b> pour la désactiver ; balaie-la pour la supprimer. <b>Appui long</b> sur le bouton des lignes : tout est désactivé (filtres et préférence).',
       i: () => { const st = lineStyle('B', '9'); return mock(`<div style="display:flex;gap:6px">${mPill('★ Boulot', true)}<span class="pill set" style="height:30px;font-size:12px;padding:0 9px">×</span></div>
         <div class="seg" style="display:flex"><button style="flex:1;height:30px;font-size:12px">Filtres</button><button class="on" style="flex:1;height:30px;font-size:12px">Préférences · 2</button></div>
         <div class="card" style="padding:9px 11px;border:2px solid var(--accent)"><b style="font-size:14px">Boulot</b> <span class="small" style="color:var(--accent);font-weight:900">· Activée</span><div style="display:flex;gap:4px;align-items:center;margin-top:4px"><span class="badge-sm" style="background:${st.bg};color:${st.fg}">9</span><span class="small" style="font-weight:700">→ Belle-Terre</span></div></div>
@@ -4052,7 +4074,7 @@ const ACT = {
     const r = el.getBoundingClientRect();
     themeTransition(() => { applyTheme(); renderSettings(); }, r.left + r.width / 2, r.top + r.height / 2);
   },
-  openLines: () => { S.linesTall = false; S.prefEdit = null; S.linesTab = activePref(S.stop.id) ? 'prefs' : 'filters'; S.dirBtnSeen = !!selTarget().lines.length; openSheet(linesSheetHtml()); },
+  openLines: () => { if (Date.now() - (S.longAt || 0) < 700) return; S.linesTall = false; S.prefEdit = null; S.linesTab = activePref(S.stop.id) ? 'prefs' : 'filters'; S.dirBtnSeen = !!selTarget().lines.length; openSheet(linesSheetHtml()); },
   prefOff: () => { setPrefOn(S.stop.id, null); drawPills(); drawBoard(); },
   openTime: () => openSheet(timeSheetHtml()),
   openMode: () => openSheet(modeSheetHtml()),
