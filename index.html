@@ -459,7 +459,7 @@ const store = {
 };
 /* ---------- SAUVEGARDE (favoris, pendulaires, réglages) ----------
    Sur iPhone, supprimer l'app efface tout : on garde une copie sur le serveur, protégée par un nom + un code. */
-const BACKUP_KEYS = ['nt_favs', 'nt_filters', 'nt_dirs', 'nt_prefs', 'nt_oldnums', 'nt_commutes', 'nt_theme', 'nt_depmode', 'nt_walkspeed', 'nt_mapstyle', 'nt_mapdim', 'nt_geo_off'];
+const BACKUP_KEYS = ['nt_favs', 'nt_filters', 'nt_dirs', 'nt_prefs', 'nt_prefon', 'nt_oldnums', 'nt_commutes', 'nt_theme', 'nt_depmode', 'nt_walkspeed', 'nt_mapstyle', 'nt_mapdim', 'nt_geo_off'];
 const backupCfg = () => store.get('nt_backup', null);
 function backupData() { const d = {}; for (const k of BACKUP_KEYS) { const v = store.get(k, undefined); if (v !== undefined) d[k] = v; } return d; }
 async function backupApi(action, body) {
@@ -503,7 +503,7 @@ async function pullBackup() {
       if (k in data) localStorage.setItem(k, JSON.stringify(data[k])); else localStorage.removeItem(k);
     }
     localStorage.setItem('nt_backup', JSON.stringify({ ...b, at: j.at, err: null }));
-    favs = store.get('nt_favs', []); filters = store.get('nt_filters', {}); dirFilters = store.get('nt_dirs', {}); prefs = store.get('nt_prefs', {}); commutes = store.get('nt_commutes', []);
+    favs = store.get('nt_favs', []); filters = store.get('nt_filters', {}); dirFilters = store.get('nt_dirs', {}); prefs = store.get('nt_prefs', {}); prefOn = store.get('nt_prefon', {}); commutes = store.get('nt_commutes', []);
     store.set('nt_renum_done', false); migrateRenum(); // une sauvegarde ancienne peut contenir les anciens numéros
     try { applyTheme(); } catch {}
     if (NT.sid) syncCommutes().catch(() => {});
@@ -637,7 +637,7 @@ function toast(msg, ms = 2600, wide = false) {
 }
 /* Nouvelle version : petit message (7 s) à la première ouverture après une mise à jour.
    À chaque mise en ligne : changer APP_VERSION (= version du cache dans sw.js) et APP_CHANGES. */
-const APP_VERSION = 'v114';
+const APP_VERSION = 'v115';
 const APP_CHANGES = 'Infos trafic : une mise à jour manuelle s’affiche maintenant tout de suite, et peut être retirée.';
 
 /* ---------- données tpg (arrêts, couleurs) ---------- */
@@ -726,10 +726,12 @@ let filters = store.get('nt_filters', {});
 let dirFilters = store.get('nt_dirs', {}); // { arrêt: ['9|Genève, Belle-Terre', …] } : directions choisies par ligne
 const dirKey = (d) => String(d.number || d.category) + '|' + d.to;
 // Un départ passe le filtre si sa ligne est choisie (ou aucune) et, si des directions sont choisies pour cette ligne, s'il va dans l'une d'elles
-// Préférences : profils de filtres enregistrés par arrêt ; on en active une à la main, elle prime sur les filtres
-// et s'enlève dès qu'on quitte le tableau horaire (elle reste enregistrée).
+// Préférences : profils de filtres enregistrés par arrêt. Activer une préférence efface les filtres de l'arrêt ;
+// toucher ensuite un filtre désactive la préférence. L'état reste mémorisé (même en quittant le tableau horaire).
 let prefs = store.get('nt_prefs', {}); // { arrêt: [{ id, name, lines, dirs }] }
-function activePref(stopId) { return S.pref && S.pref.stopId === stopId ? (prefs[stopId] || []).find((p) => p.id === S.pref.id) || null : null; }
+let prefOn = store.get('nt_prefon', {}); // { arrêt: id de la préférence activée }
+function activePref(stopId) { return prefOn[stopId] ? (prefs[stopId] || []).find((p) => p.id === prefOn[stopId]) || null : null; }
+function setPrefOn(stopId, id) { if (id) prefOn[stopId] = id; else delete prefOn[stopId]; store.set('nt_prefon', prefOn); }
 function curSel(stopId) { const p = activePref(stopId); return p ? { lines: p.lines || [], dirs: p.dirs || [], pref: p } : { lines: filters[stopId] || [], dirs: dirFilters[stopId] || [] }; }
 // Ce que la feuille des lignes modifie : la préférence en cours d'édition, sinon les filtres de l'arrêt
 function selTarget() { return S.prefEdit || { lines: filters[S.stop.id] || [], dirs: dirFilters[S.stop.id] || [] }; }
@@ -737,6 +739,7 @@ function selSet(lines, dirs) {
   dirs = dirs.filter((k) => lines.includes(k.split('|')[0])); // on oublie les directions des lignes retirées
   if (S.prefEdit) { S.prefEdit.lines = lines; S.prefEdit.dirs = dirs; return; }
   filters[S.stop.id] = lines; dirFilters[S.stop.id] = dirs; store.set('nt_filters', filters); store.set('nt_dirs', dirFilters);
+  if (prefOn[S.stop.id]) setPrefOn(S.stop.id, null); // un filtre choisi reprend la main sur la préférence
 }
 function selChanged() { linesRedraw(); if (!S.prefEdit) { drawPills(); drawBoard(); } }
 function passFilter(stopId, d) {
@@ -866,7 +869,6 @@ function go(screen, push = true) {
   const dir = navDir || (push && SUB.includes(screen) ? 'fwd' : 'fade'); navDir = null;
   clearTimeout(boardTimer);
   closeSheet();
-  if (screen !== 'board' && screen !== 'journey') S.pref = null; // la préférence active ne dure que le temps du tableau horaire
   if (push && SUB.includes(screen)) history.pushState({ s: screen }, '');
   S.screen = screen;
   const tab = screen === 'commutes' || screen === 'new' ? 'commutes' : screen === 'tutos' || screen === 'tuto' ? 'settings' : ['settings', 'infos', 'map'].includes(screen) ? screen : screen === 'trip' && S.tripParent === 'map' || screen === 'board' && S.boardParent === 'map' ? 'map' : 'home';
@@ -1928,9 +1930,9 @@ function prefsTabHtml() {
             <span style="display:flex;flex-wrap:wrap">${prefSummary(p) || '<span class="small">Toutes les lignes</span>'}</span></button>
           <button class="pill" data-sheet="prefEdit" data-id="${p.id}" style="height:32px;font-size:13px;padding:0 10px">Modifier</button>
         </div></div></div>`;
-    }).join('') || '<div class="card empty-card" style="margin-bottom:8px">Aucune préférence pour cet arrêt.<br><span class="small">Crée-en une : elle s’active d’un toucher, et s’enlève quand tu quittes le tableau horaire.</span></div>'}
+    }).join('') || '<div class="card empty-card" style="margin-bottom:8px">Aucune préférence pour cet arrêt.<br><span class="small">Crée-en une, puis active-la d’un toucher.</span></div>'}
     <button class="ghost w100" data-sheet="prefNew" style="margin-top:4px">+ Nouvelle préférence</button>
-    <p class="small" style="margin:12px 0 0">Touche une préférence pour l’activer ou la désactiver. Elle prime sur les filtres, jusqu’à ce que tu quittes le tableau horaire.</p>`;
+    <p class="small" style="margin:12px 0 0">Touche une préférence pour l’activer ou la désactiver. L’activer efface les filtres de l’arrêt ; choisir ensuite un filtre la désactive.</p>`;
 }
 function linesSheetHtml() {
   const ed = S.prefEdit, active = selTarget().lines;
@@ -1952,7 +1954,7 @@ function linesSheetHtml() {
       }).join('') || '<span class="small">Chargement des lignes…</span>'}
     </div>
     ${ed ? `<div style="display:flex;gap:10px"><button class="ghost" data-sheet="prefCancel" style="height:52px;flex:1">Annuler</button><button class="primary" id="linesOk" data-sheet="prefSave" style="flex:2">Enregistrer</button></div>`
-      : `<p class="small" style="margin:0 0 14px">${activePref(S.stop.id) ? 'Une préférence est activée : elle prime sur ces filtres.' : 'Le choix est mémorisé pour cet arrêt.'}</p>
+      : `<p class="small" style="margin:0 0 14px">${activePref(S.stop.id) ? 'Une préférence est activée : choisir un filtre la désactivera.' : 'Le choix est mémorisé pour cet arrêt.'}</p>
     <button class="primary w100" id="linesOk" data-sheet="close">OK</button>`}
     <div id="linesDirs" style="overflow-x:hidden;margin:0 -4px;padding:0 4px;display:${S.linesTall && active.length ? 'block' : 'none'}">
     ${active.length ? '<h3 class="label" style="margin:22px 2px 8px;font-size:13px">Directions</h3>' : ''}
@@ -2205,14 +2207,18 @@ const SHEET = {
   prefToggle: (ds, el) => {
     if (Date.now() - (S.swipeAt || 0) < 400) return;
     const card = el.closest('.dir-card'); if (card && +card.dataset.x) return swipeSet(card, 0, true);
-    const id = +ds.id, on = S.pref && S.pref.stopId === S.stop.id && S.pref.id === id;
-    S.pref = on ? null : { stopId: S.stop.id, id };
+    const id = +ds.id, on = prefOn[S.stop.id] === id;
+    if (on) setPrefOn(S.stop.id, null);
+    else { // la préférence passe en priorité : on efface les filtres de l'arrêt
+      setPrefOn(S.stop.id, id);
+      filters[S.stop.id] = []; dirFilters[S.stop.id] = []; store.set('nt_filters', filters); store.set('nt_dirs', dirFilters);
+    }
     closeSheet(); drawPills(); drawBoard();
   },
   prefDel: (ds) => {
     const id = +ds.id, list = prefs[S.stop.id] || [], p = list.find((x) => x.id === id);
     prefs[S.stop.id] = list.filter((x) => x.id !== id); store.set('nt_prefs', prefs);
-    if (S.pref && S.pref.id === id) S.pref = null;
+    if (prefOn[S.stop.id] === id) setPrefOn(S.stop.id, null);
     linesRedraw(); drawPills(); drawBoard(); if (p) toast('Préférence « ' + p.name + ' » supprimée.');
   },
   dirPanel: () => linesExpand(!S.linesTall),
@@ -3203,7 +3209,7 @@ const TUTOS = [
           <div style="position:relative;overflow:hidden;border-radius:16px;margin-right:-1px"><div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px;transform:translateX(-60px)">${badge('B', '9', true)}<b style="flex:1;font-size:13px;white-space:nowrap">→ Belle-Terre</b><span style="opacity:.6">›</span></div>
             <span style="position:absolute;right:0;top:50%;margin-top:-17px;width:52px;height:34px;border-radius:12px;background:#EF4444;color:#fff;display:flex;align-items:center;justify-content:center">${ICON.trash}</span></div>
           <div class="card" style="padding:8px 10px;display:flex;align-items:center;gap:8px">${badge('B', '10', true)}<span class="muted" style="flex:1;font-size:13px;font-weight:700">Toutes les directions</span><span style="opacity:.6">›</span></div>`, tap(88, 52)) },
-    { t: 'Préférences', p: 'Dans le panneau des lignes, l’onglet <b>Préférences</b> enregistre des <b>profils de filtres</b> pour l’arrêt (par exemple « Boulot » : le 9 vers Belle-Terre). Crée-la avec <b>+ Nouvelle préférence</b>, puis <b>touche-la pour l’activer</b> : elle prime sur tes filtres et <b>s’enlève dès que tu quittes</b> le tableau horaire. Retouche-la ou appuie sur <b>×</b> pour la désactiver ; balaie-la pour la supprimer.',
+    { t: 'Préférences', p: 'Dans le panneau des lignes, l’onglet <b>Préférences</b> enregistre des <b>profils de filtres</b> pour l’arrêt (par exemple « Boulot » : le 9 vers Belle-Terre). Crée-la avec <b>+ Nouvelle préférence</b>, puis <b>touche-la pour l’activer</b> : elle remplace tes filtres et reste active, même quand tu reviens plus tard. Choisir un filtre la désactive. Retouche-la ou appuie sur <b>×</b> pour la désactiver ; balaie-la pour la supprimer.',
       i: () => { const st = lineStyle('B', '9'); return mock(`<div style="display:flex;gap:6px">${mPill('★ Boulot', true)}<span class="pill set" style="height:30px;font-size:12px;padding:0 9px">×</span></div>
         <div class="seg" style="display:flex"><button style="flex:1;height:30px;font-size:12px">Filtres</button><button class="on" style="flex:1;height:30px;font-size:12px">Préférences · 2</button></div>
         <div class="card" style="padding:9px 11px;border:2px solid var(--accent)"><b style="font-size:14px">Boulot</b> <span class="small" style="color:var(--accent);font-weight:900">· Activée</span><div style="display:flex;gap:4px;align-items:center;margin-top:4px"><span class="badge-sm" style="background:${st.bg};color:${st.fg}">9</span><span class="small" style="font-weight:700">→ Belle-Terre</span></div></div>
@@ -4047,7 +4053,7 @@ const ACT = {
     themeTransition(() => { applyTheme(); renderSettings(); }, r.left + r.width / 2, r.top + r.height / 2);
   },
   openLines: () => { S.linesTall = false; S.prefEdit = null; S.linesTab = activePref(S.stop.id) ? 'prefs' : 'filters'; S.dirBtnSeen = !!selTarget().lines.length; openSheet(linesSheetHtml()); },
-  prefOff: () => { S.pref = null; drawPills(); drawBoard(); },
+  prefOff: () => { setPrefOn(S.stop.id, null); drawPills(); drawBoard(); },
   openTime: () => openSheet(timeSheetHtml()),
   openMode: () => openSheet(modeSheetHtml()),
   arr: (ds) => { S.q.arrival = ds.v === '1'; renderResultsAndReload(); },
