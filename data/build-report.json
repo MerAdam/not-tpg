@@ -1,24 +1,24 @@
 {
-  "startedAt": "2026-12-01T20:58:00.211Z",
-  "gtfsUrl": "https://data.opentransportdata.swiss/dataset/timetable-2026-gtfs2020/permalink",
+  "startedAt": "2026-12-14T19:14:38.276Z",
+  "gtfsUrl": "https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020/permalink",
   "agencies": [
     "Transports Publics Genevois [881]",
     "Mouettes genevoises SA [199]"
   ],
   "counts": {
-    "routes": 91,
-    "trips": 176951,
-    "stopIdsUsed": 2870,
-    "patternTrips": 176951,
-    "patternLines": 90,
-    "patterns": 483,
-    "quays": 2082,
-    "stops": 885
+    "routes": 86,
+    "trips": 40071,
+    "stopIdsUsed": 2715,
+    "patternTrips": 40071,
+    "patternLines": 86,
+    "patterns": 322,
+    "quays": 1943,
+    "stops": 875
   },
   "colors": {
     "gtfs": 0,
     "tpgChStatus": 403,
-    "tpgChSample": "<html style=\"height:100%\"><head><META NAME=\"ROBOTS\" CONTENT=\"NOINDEX, NOFOLLOW\"><meta name=\"format-detection\" content=\"telephone=no\"><meta name=\"viewport\" content=\"initial-scale=1.0\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge,chrome=1\"><script type=\"text/javascript\" src=\"/_Incapsula_Resource?SWJIYLWA=719d34d31c8e3a6e6fffd425f7e032f3\"></script></head><body style=\"margin:0px;height:100%\"><iframe id=\"main-iframe\" src=\"/_Incapsula_Resource?CWUDNSAI=23&xinfo=39-56041626-0%200NNN%20RT%281796158760680%2010%29%20q%280%20-1%20-1%202%29%20r%280%20-1%29%20B16%20U18&incident_id=102200020163079833",
+    "tpgChSample": "<html style=\"height:100%\"><head><META NAME=\"ROBOTS\" CONTENT=\"NOINDEX, NOFOLLOW\"><meta name=\"format-detection\" content=\"telephone=no\"><meta name=\"viewport\" content=\"initial-scale=1.0\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge,chrome=1\"><script type=\"text/javascript\" src=\"/_Incapsula_Resource?SWJIYLWA=719d34d31c8e3a6e6fffd425f7e032f3\"></script></head><body style=\"margin:0px;height:100%\"><iframe id=\"main-iframe\" src=\"/_Incapsula_Resource?CWUDNSAI=23&xinfo=50-75188794-0%200NNN%20RT%281797275706661%2016%29%20q%280%20-1%20-1%203%29%20r%280%20-1%29%20B16%20U18&incident_id=187000420187092878",
     "tpgCh": 0,
     "total": 0,
     "missing": [
@@ -37,12 +37,16 @@
       "23",
       "25",
       "28",
-      "29",
       "2",
+      "30+",
+      "30",
       "31",
       "32",
       "33",
       "34",
+      "35+",
+      "35",
+      "36",
       "37",
       "38",
       "39",
@@ -68,6 +72,7 @@
       "5",
       "60",
       "61",
+      "62",
       "64",
       "66",
       "67",
@@ -80,6 +85,7 @@
       "73",
       "74",
       "75",
+      "76",
       "78",
       "7",
       "80",
@@ -95,22 +101,16 @@
       "A3",
       "A4",
       "A5",
-      "A6",
-      "A",
-      "CO",
-      "E+",
-      "E",
-      "G+",
-      "G"
+      "A6"
     ]
   },
   "notes": [
-    "GTFS : https://data.opentransportdata.swiss/dataset/timetable-2026-gtfs2020/permalink (291 Mo)",
-    "stops.json : 885 arrêts",
-    "quays.json : 2082 quais",
-    "patterns.json : 483 parcours",
+    "GTFS : https://data.opentransportdata.swiss/dataset/timetable-2027-gtfs2020/permalink (130 Mo)",
+    "stops.json : 875 arrêts",
+    "quays.json : 1943 quais",
+    "patterns.json : 322 parcours",
     "Objet « lignes » introuvable sur tpg.ch",
     "lines.json non mis à jour (résultat incomplet)"
   ],
-  "finishedAt": "2026-12-01T20:59:20.703Z"
+  "finishedAt": "2026-12-14T19:15:06.696Z"
 }
